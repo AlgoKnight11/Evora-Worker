@@ -5,6 +5,12 @@ class AppConstants {
   static const String appName = 'Evora-Workers';
   static const String defaultTenantId = 'tenant_dehradun_01';
 
+  // Cloudinary Configuration
+  static const String cloudinaryCloudName = 'ztamooew';
+  static const String cloudinaryUploadPreset = 'evora_unsigned';
+  static const String cloudinaryUploadUrl =
+      'https://api.cloudinary.com/v1_1/$cloudinaryCloudName/image/upload';
+
   // Local persistence keys (SharedPreferences)
   static const String prefLocaleCode = 'evora_workers_locale_code';
   static const String prefHasSelectedLanguage = 'evora_workers_has_selected_language';

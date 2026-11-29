@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../../../domain/enums/worker_enums.dart';
 import '../../../domain/models/safety_alert.dart';
+import '../../../domain/models/task_evidence.dart';
 import '../../../domain/models/worker_task.dart';
 import '../repositories/task_repository.dart';
 
@@ -486,5 +487,42 @@ class ResilientTaskService implements TaskRepository {
     );
 
     return controller.stream;
+  }
+
+  @override
+  Future<WorkerTask> submitTaskCompletion({
+    required String tenantId,
+    required String taskId,
+    required String workerUid,
+    required String completionNote,
+    required List<TaskEvidence> evidence,
+    required List<ChecklistResponse> checklistResponses,
+    List<MeasurementRecord>? measurements,
+    AcknowledgementRecord? acknowledgement,
+  }) async {
+    try {
+      return await primary.submitTaskCompletion(
+        tenantId: tenantId,
+        taskId: taskId,
+        workerUid: workerUid,
+        completionNote: completionNote,
+        evidence: evidence,
+        checklistResponses: checklistResponses,
+        measurements: measurements,
+        acknowledgement: acknowledgement,
+      );
+    } catch (e) {
+      debugPrint('[ResilientTaskService] Primary submitTaskCompletion failed: $e, invoking fallback');
+      return await fallback.submitTaskCompletion(
+        tenantId: tenantId,
+        taskId: taskId,
+        workerUid: workerUid,
+        completionNote: completionNote,
+        evidence: evidence,
+        checklistResponses: checklistResponses,
+        measurements: measurements,
+        acknowledgement: acknowledgement,
+      );
+    }
   }
 }

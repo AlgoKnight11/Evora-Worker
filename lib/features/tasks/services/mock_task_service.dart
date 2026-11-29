@@ -2,6 +2,7 @@ import 'dart:async';
 import '../../../core/constants/app_constants.dart';
 import '../../../domain/enums/worker_enums.dart';
 import '../../../domain/models/safety_alert.dart';
+import '../../../domain/models/task_evidence.dart';
 import '../../../domain/models/worker_task.dart';
 import '../repositories/task_repository.dart';
 
@@ -700,6 +701,33 @@ class MockTaskService implements TaskRepository {
   }) async* {
     yield List.unmodifiable(_safetyAlerts);
     yield* _safetyStreamController.stream;
+  }
+
+  @override
+  Future<WorkerTask> submitTaskCompletion({
+    required String tenantId,
+    required String taskId,
+    required String workerUid,
+    required String completionNote,
+    required List<TaskEvidence> evidence,
+    required List<ChecklistResponse> checklistResponses,
+    List<MeasurementRecord>? measurements,
+    AcknowledgementRecord? acknowledgement,
+  }) async {
+    if (simulateDelay) await Future.delayed(const Duration(milliseconds: 300));
+    final index = _tasks.indexWhere((t) => t.id == taskId);
+    if (index == -1) {
+      throw StateError('Task $taskId not found in MockTaskService');
+    }
+
+    final updated = _tasks[index].copyWith(
+      status: TaskStatus.submittedForReview,
+      version: _tasks[index].version + 1,
+      updatedAt: DateTime.now(),
+    );
+    _tasks[index] = updated;
+    _streamController.add(List.unmodifiable(_tasks));
+    return updated;
   }
 
   void dispose() {
