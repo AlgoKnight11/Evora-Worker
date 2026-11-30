@@ -1,6 +1,7 @@
 import 'dart:async';
 import '../../../domain/enums/worker_enums.dart';
 import '../../../domain/models/safety_alert.dart';
+import '../../../domain/models/task_evidence.dart';
 import '../../../domain/models/worker_task.dart';
 
 /// Thrown when an atomic claim collision occurs on a team-pool task.
@@ -147,5 +148,18 @@ abstract class TaskRepository {
   Stream<List<SafetyAlert>> watchSafetyAlerts({
     required String tenantId,
     required String workerUid,
+  });
+
+  /// Submit task completion evidence and checklists, transitioning task to `submitted_for_review`.
+  /// Updates Firestore task subcollections and dual-writes resolution status to the linked citizen grievance.
+  Future<WorkerTask> submitTaskCompletion({
+    required String tenantId,
+    required String taskId,
+    required String workerUid,
+    required String completionNote,
+    required List<TaskEvidence> evidence,
+    required List<ChecklistResponse> checklistResponses,
+    List<MeasurementRecord>? measurements,
+    AcknowledgementRecord? acknowledgement,
   });
 }

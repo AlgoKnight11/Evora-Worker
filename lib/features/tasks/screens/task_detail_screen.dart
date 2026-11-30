@@ -15,6 +15,7 @@ import '../widgets/block_task_dialog.dart';
 import '../widgets/decline_task_dialog.dart';
 import '../widgets/safety_incident_dialog.dart';
 import '../widgets/supervisor_help_dialog.dart';
+import '../widgets/task_completion_sheet.dart';
 
 /// Comprehensive Task Detail Screen (`/tasks/:taskId`) for field operatives.
 /// Displays detailed work instructions, outdoor GIS coordinates, safety warnings,
@@ -364,6 +365,28 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
         const SnackBar(
           content: Text('Failed to unblock task. Please try again.'),
           backgroundColor: EvoraColors.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  Future<void> _handleCompleteTask(WorkerTask task, AppLocalizations? l10n) async {
+    final profile = ref.read(authNotifierProvider).profile;
+    final submitted = await TaskCompletionSheet.show(
+      context,
+      task: task,
+      profile: profile,
+    );
+
+    if (submitted == true && mounted) {
+      ref.invalidate(taskDetailProvider(task.id));
+      ref.invalidate(tasksStreamProvider);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Work completed & submitted for supervisor review!'),
+          backgroundColor: Color(0xFF00E676),
+          duration: Duration(seconds: 4),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -1951,46 +1974,73 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
 
     // 4. In Progress Task
     if (task.status == TaskStatus.inProgress) {
-      return Row(
+      return Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Expanded(
-            child: OutlinedButton.icon(
-              key: const Key('btn_pause_work_detail'),
-              onPressed: () => _showPauseWorkSheet(task, l10n),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: const Color(0xFFD97706),
-                side: const BorderSide(color: Color(0xFFD97706)),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              key: const Key('btn_complete_task_detail'),
+              onPressed: () => _handleCompleteTask(task, l10n),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: EvoraColors.primary,
+                foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
                 padding: const EdgeInsets.symmetric(vertical: 14),
+                elevation: 0,
               ),
-              icon: const Icon(Icons.pause_circle_outline_rounded, size: 18),
-              label: Text(
-                l10n?.taskDetailActionPause ?? 'Pause',
-                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+              icon: const Icon(Icons.check_circle_rounded, size: 20),
+              label: const Text(
+                'Complete & Submit Work',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
               ),
             ),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: OutlinedButton.icon(
-              key: const Key('btn_block_task_detail'),
-              onPressed: () => _handleBlockTask(task, l10n),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: EvoraColors.error,
-                side: const BorderSide(color: EvoraColors.error),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  key: const Key('btn_pause_work_detail'),
+                  onPressed: () => _showPauseWorkSheet(task, l10n),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFFD97706),
+                    side: const BorderSide(color: Color(0xFFD97706)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  icon: const Icon(Icons.pause_circle_outline_rounded, size: 18),
+                  label: Text(
+                    l10n?.taskDetailActionPause ?? 'Pause',
+                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                  ),
                 ),
-                padding: const EdgeInsets.symmetric(vertical: 14),
               ),
-              icon: const Icon(Icons.block_rounded, size: 18),
-              label: Text(
-                l10n?.taskDetailActionReportBlocker ?? 'Report Blocker',
-                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  key: const Key('btn_block_task_detail'),
+                  onPressed: () => _handleBlockTask(task, l10n),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: EvoraColors.error,
+                    side: const BorderSide(color: EvoraColors.error),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  icon: const Icon(Icons.block_rounded, size: 18),
+                  label: Text(
+                    l10n?.taskDetailActionReportBlocker ?? 'Report Blocker',
+                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
         ],
       );

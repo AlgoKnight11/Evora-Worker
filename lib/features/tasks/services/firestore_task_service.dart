@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import '../../../core/constants/municipal_taxonomy.dart';
 import '../../../domain/enums/worker_enums.dart';
 import '../../../domain/models/safety_alert.dart';
+import '../../../domain/models/task_evidence.dart';
 import '../../../domain/models/worker_task.dart';
 import '../repositories/task_repository.dart';
 
@@ -752,5 +753,165 @@ class FirestoreTaskService implements TaskRepository {
       alerts.sort((a, b) => b.reportedAt.compareTo(a.reportedAt));
       return alerts;
     });
+  }
+
+  @override
+  Future<WorkerTask> submitTaskCompletion({
+    required String tenantId,
+    required String taskId,
+    required String workerUid,
+    required String completionNote,
+    required List<TaskEvidence> evidence,
+    required List<ChecklistResponse> checklistResponses,
+    List<MeasurementRecord>? measurements,
+    AcknowledgementRecord? acknowledgement,
+  }) async {
+    final ref = _tasksCollection(tenantId).doc(taskId);
+
+    // 1. Write evidence items to subcollection tasks/{taskId}/evidence/{evidenceId}
+    final evidenceUrls = <String>[];
+    String? afterPhotoUrl;
+    for (final ev in evidence) {
+      if (ev.storagePath != null && ev.storagePath!.isNotEmpty) {
+        evidenceUrls.add(ev.storagePath!);
+        if (ev.kind == EvidenceKind.afterPhoto && afterPhotoUrl == null) {
+          afterPhotoUrl = ev.storagePath;
+        }
+      }
+      try {
+        await ref.collection('evidence').doc(ev.id).set(ev.toJson());
+      } catch (e) {
+        debugPrint('[FirestoreTaskService] Error saving evidence doc ${ev.id}: $e');
+      }
+    }
+
+    // 2. Write checklist responses to subcollection tasks/{taskId}/checklistResponses/{itemId}
+    for (final ch in checklistResponses) {
+      try {
+        await ref.collection('checklistResponses').doc(ch.itemId).set(ch.toJson());
+      } catch (e) {
+        debugPrint('[FirestoreTaskService] Error saving checklist doc ${ch.itemId}: $e');
+      }
+    }
+
+    // 3. Write measurements if any
+    if (measurements != null) {
+      for (final m in measurements) {
+        try {
+          await ref.collection('measurements').doc(m.id).set(m.toJson());
+        } catch (e) {
+          debugPrint('[FirestoreTaskService] Error saving measurement doc ${m.id}: $e');
+        }
+      }
+    }
+
+    // 4. Write acknowledgement if any
+    if (acknowledgement != null) {
+      try {
+        await ref.collection('acknowledgements').doc(acknowledgement.id).set(acknowledgement.toJson());
+      } catch (e) {
+        debugPrint('[FirestoreTaskService] Error saving acknowledgement doc ${acknowledgement.id}: $e');
+      }
+    }
+
+    // 5. Update task document status to submitted_for_review
+    final updateData = <String, dynamic>{
+      'status': TaskStatus.submittedForReview.value,
+      'completionNote': completionNote,
+      'submittedAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+      'evidenceCount': evidence.length,
+      'checklistCompletedCount': checklistResponses.where((c) => c.isCompleted).length,
+      'afterPhotoUrl': ?afterPhotoUrl,
+      if (evidenceUrls.isNotEmpty) 'resolutionEvidenceUrls': evidenceUrls,
+      'version': FieldValue.increment(1),
+    };
+
+    final taskSnap = await ref.get();
+    if (taskSnap.exists) {
+      await ref.update(updateData);
+    } else {
+      updateData['id'] = taskId;
+      updateData['tenantId'] = tenantId;
+      updateData['workerUid'] = workerUid;
+      await ref.set(updateData, SetOptions(merge: true));
+    }
+
+    // 6. Record audit event
+    try {
+      await ref.collection('auditEvents').add({
+        'eventType': 'TASK_COMPLETION_SUBMITTED',
+        'workerUid': workerUid,
+        'completionNote': completionNote,
+        'evidenceCount': evidence.length,
+        'timestamp': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {}
+
+    // 7. Sync status to parent Citizen grievance (CivicFlow case)
+    final caseId = taskId.startsWith('task_') ? taskId.substring(5) : taskId;
+    try {
+      final caseRef = _casesCollection(tenantId).doc(caseId);
+      final caseSnap = await caseRef.get();
+      if (caseSnap.exists) {
+        final now = DateTime.now();
+        final newTimelineEvent = {
+          'status': 'resolved_pending_review',
+          'title': 'Resolution Evidence Submitted',
+          'description': completionNote.isNotEmpty
+              ? completionNote
+              : 'Field team completed the cleanup and submitted verification evidence.',
+          'timestamp': now.toIso8601String(),
+          'actor': 'Municipal Worker ($workerUid)',
+        };
+
+        final Map<String, dynamic> caseUpdate = {
+          'status': 'resolved_pending_review',
+          'updatedAt': FieldValue.serverTimestamp(),
+          'timeline': FieldValue.arrayUnion([newTimelineEvent]),
+          'resolutionNote': completionNote,
+          'resolvedAt': FieldValue.serverTimestamp(),
+        };
+        if (afterPhotoUrl != null) {
+          caseUpdate['afterPhotoUrl'] = afterPhotoUrl;
+        }
+        if (evidenceUrls.isNotEmpty) {
+          caseUpdate['resolutionEvidenceUrls'] = evidenceUrls;
+        }
+        await caseRef.update(caseUpdate);
+      }
+    } catch (e) {
+      debugPrint('[FirestoreTaskService] Error syncing completion to civicFlowCase: $e');
+    }
+
+    final updatedTask = await getTaskById(tenantId: tenantId, taskId: taskId);
+    if (updatedTask != null) return updatedTask;
+
+    return WorkerTask(
+      id: taskId,
+      tenantId: tenantId,
+      sourceType: SourceType.civicFlowCase,
+      categoryId: 'solid_waste',
+      departmentId: 'solid_waste_management',
+      wardId: 'dehradun_central',
+      title: 'Municipal Task $taskId',
+      instructions: completionNote,
+      safetyPrecautions: const [],
+      requiredEvidence: const [],
+      location: const TaskLocation(
+        latitude: 30.3165,
+        longitude: 78.0322,
+        addressSummary: 'Dehradun Municipal Area',
+        wardId: 'dehradun_central',
+      ),
+      priority: TaskPriority.p2,
+      status: TaskStatus.submittedForReview,
+      workerUid: workerUid,
+      assignedByUid: workerUid,
+      assignedAt: DateTime.now(),
+      dueAt: DateTime.now().add(const Duration(hours: 24)),
+      updatedAt: DateTime.now(),
+      version: 2,
+    );
   }
 }
