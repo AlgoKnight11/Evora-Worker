@@ -525,4 +525,54 @@ class ResilientTaskService implements TaskRepository {
       );
     }
   }
+
+  @override
+  Future<WorkerTask> approveTask({
+    required String tenantId,
+    required String taskId,
+    required String supervisorUid,
+    String? approvalNote,
+  }) async {
+    try {
+      return await primary.approveTask(
+        tenantId: tenantId,
+        taskId: taskId,
+        supervisorUid: supervisorUid,
+        approvalNote: approvalNote,
+      );
+    } catch (e) {
+      debugPrint('[ResilientTaskService] Primary approveTask failed: $e, invoking fallback');
+      return await fallback.approveTask(
+        tenantId: tenantId,
+        taskId: taskId,
+        supervisorUid: supervisorUid,
+        approvalNote: approvalNote,
+      );
+    }
+  }
+
+  @override
+  Future<WorkerTask> returnTaskForRework({
+    required String tenantId,
+    required String taskId,
+    required String supervisorUid,
+    required String reworkReason,
+  }) async {
+    try {
+      return await primary.returnTaskForRework(
+        tenantId: tenantId,
+        taskId: taskId,
+        supervisorUid: supervisorUid,
+        reworkReason: reworkReason,
+      );
+    } catch (e) {
+      debugPrint('[ResilientTaskService] Primary returnTaskForRework failed: $e, invoking fallback');
+      return await fallback.returnTaskForRework(
+        tenantId: tenantId,
+        taskId: taskId,
+        supervisorUid: supervisorUid,
+        reworkReason: reworkReason,
+      );
+    }
+  }
 }

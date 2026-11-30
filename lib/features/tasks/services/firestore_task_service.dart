@@ -67,7 +67,8 @@ class FirestoreTaskService implements TaskRepository {
       'submitted' || 'under_triage' || 'verified' || 'assigned' => TaskStatus.assigned,
       'in_progress' => TaskStatus.inProgress,
       'blocked' => TaskStatus.blocked,
-      'resolved_pending' => TaskStatus.submittedForReview,
+      'resolved_pending' || 'resolved_pending_review' => TaskStatus.submittedForReview,
+      'returned' || 'rework' => TaskStatus.returned,
       'resolved' || 'closed' => TaskStatus.approved,
       _ => TaskStatus.assigned,
     };
@@ -120,6 +121,19 @@ class FirestoreTaskService implements TaskRepository {
       updatedAt: updatedAt,
       version: 1,
       schemaVersion: 1,
+      completionNote: data['resolutionNote'] as String? ?? data['completionNote'] as String?,
+      submittedAt: _parseDocDateTime(data['submittedAt']) ?? _parseDocDateTime(data['resolvedAt']),
+      afterPhotoUrl: data['afterPhotoUrl'] as String?,
+      resolutionEvidenceUrls: (data['resolutionEvidenceUrls'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const [],
+      approvedAt: _parseDocDateTime(data['approvedAt']),
+      approvedByUid: data['approvedByUid'] as String?,
+      approvalNote: data['approvalNote'] as String?,
+      reworkReason: data['reworkReason'] as String?,
+      returnedAt: _parseDocDateTime(data['returnedAt']),
+      returnedByUid: data['returnedByUid'] as String?,
     );
   }
 
@@ -912,6 +926,204 @@ class FirestoreTaskService implements TaskRepository {
       dueAt: DateTime.now().add(const Duration(hours: 24)),
       updatedAt: DateTime.now(),
       version: 2,
+    );
+  }
+
+  @override
+  Future<WorkerTask> approveTask({
+    required String tenantId,
+    required String taskId,
+    required String supervisorUid,
+    String? approvalNote,
+  }) async {
+    final ref = _tasksCollection(tenantId).doc(taskId);
+    final now = DateTime.now();
+
+    final updateData = <String, dynamic>{
+      'status': TaskStatus.approved.value,
+      'approvedAt': FieldValue.serverTimestamp(),
+      'approvedByUid': supervisorUid,
+      if (approvalNote != null && approvalNote.isNotEmpty) 'approvalNote': approvalNote,
+      'updatedAt': FieldValue.serverTimestamp(),
+      'version': FieldValue.increment(1),
+    };
+
+    final taskSnap = await ref.get();
+    if (taskSnap.exists) {
+      await ref.update(updateData);
+    } else {
+      updateData['id'] = taskId;
+      updateData['tenantId'] = tenantId;
+      await ref.set(updateData, SetOptions(merge: true));
+    }
+
+    // Audit event
+    try {
+      await ref.collection('auditEvents').add({
+        'eventType': 'TASK_APPROVED_BY_SUPERVISOR',
+        'supervisorUid': supervisorUid,
+        'approvalNote': approvalNote,
+        'timestamp': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {}
+
+    // Dual-write to citizen grievance (CivicFlow case) -> 'resolved'
+    final caseId = taskId.startsWith('task_') ? taskId.substring(5) : taskId;
+    try {
+      final caseRef = _casesCollection(tenantId).doc(caseId);
+      final caseSnap = await caseRef.get();
+      if (caseSnap.exists) {
+        final newTimelineEvent = {
+          'status': 'resolved',
+          'title': 'Resolution Approved by Municipal Supervisor',
+          'description': approvalNote != null && approvalNote.isNotEmpty
+              ? approvalNote
+              : 'Work inspected on-site and approved by Municipal Ward Supervisor ($supervisorUid). Case resolved.',
+          'timestamp': now.toIso8601String(),
+          'actor': 'Supervisor ($supervisorUid)',
+        };
+
+        await caseRef.update({
+          'status': 'resolved',
+          'updatedAt': FieldValue.serverTimestamp(),
+          'timeline': FieldValue.arrayUnion([newTimelineEvent]),
+          'approvedAt': FieldValue.serverTimestamp(),
+          'approvedByUid': supervisorUid,
+          'approvalNote': ?approvalNote,
+        });
+      }
+    } catch (e) {
+      debugPrint('[FirestoreTaskService] Error syncing approval to civicFlowCase: $e');
+    }
+
+    final updatedTask = await getTaskById(tenantId: tenantId, taskId: taskId);
+    if (updatedTask != null) return updatedTask;
+
+    return WorkerTask(
+      id: taskId,
+      tenantId: tenantId,
+      sourceType: SourceType.civicFlowCase,
+      categoryId: 'solid_waste',
+      departmentId: 'solid_waste_management',
+      wardId: 'dehradun_central',
+      title: 'Municipal Task $taskId',
+      instructions: approvalNote ?? 'Approved by supervisor',
+      safetyPrecautions: const [],
+      requiredEvidence: const [],
+      location: const TaskLocation(
+        latitude: 30.3165,
+        longitude: 78.0322,
+        addressSummary: 'Dehradun Municipal Area',
+        wardId: 'dehradun_central',
+      ),
+      priority: TaskPriority.p2,
+      status: TaskStatus.approved,
+      approvedAt: now,
+      approvedByUid: supervisorUid,
+      approvalNote: approvalNote,
+      assignedByUid: supervisorUid,
+      assignedAt: now,
+      dueAt: now.add(const Duration(hours: 24)),
+      updatedAt: now,
+      version: 3,
+    );
+  }
+
+  @override
+  Future<WorkerTask> returnTaskForRework({
+    required String tenantId,
+    required String taskId,
+    required String supervisorUid,
+    required String reworkReason,
+  }) async {
+    final ref = _tasksCollection(tenantId).doc(taskId);
+    final now = DateTime.now();
+
+    final updateData = <String, dynamic>{
+      'status': TaskStatus.returned.value,
+      'returnedAt': FieldValue.serverTimestamp(),
+      'returnedByUid': supervisorUid,
+      'reworkReason': reworkReason,
+      'updatedAt': FieldValue.serverTimestamp(),
+      'version': FieldValue.increment(1),
+    };
+
+    final taskSnap = await ref.get();
+    if (taskSnap.exists) {
+      await ref.update(updateData);
+    } else {
+      updateData['id'] = taskId;
+      updateData['tenantId'] = tenantId;
+      await ref.set(updateData, SetOptions(merge: true));
+    }
+
+    // Audit event
+    try {
+      await ref.collection('auditEvents').add({
+        'eventType': 'TASK_RETURNED_FOR_REWORK',
+        'supervisorUid': supervisorUid,
+        'reworkReason': reworkReason,
+        'timestamp': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {}
+
+    // Dual-write to citizen grievance (CivicFlow case) -> 'in_progress' with rework timeline event
+    final caseId = taskId.startsWith('task_') ? taskId.substring(5) : taskId;
+    try {
+      final caseRef = _casesCollection(tenantId).doc(caseId);
+      final caseSnap = await caseRef.get();
+      if (caseSnap.exists) {
+        final newTimelineEvent = {
+          'status': 'in_progress',
+          'title': 'Rework Requested by Supervisor',
+          'description': 'Municipal Supervisor inspected the site and requested rework: $reworkReason',
+          'timestamp': now.toIso8601String(),
+          'actor': 'Supervisor ($supervisorUid)',
+        };
+
+        await caseRef.update({
+          'status': 'in_progress',
+          'updatedAt': FieldValue.serverTimestamp(),
+          'timeline': FieldValue.arrayUnion([newTimelineEvent]),
+          'reworkReason': reworkReason,
+          'returnedAt': FieldValue.serverTimestamp(),
+          'returnedByUid': supervisorUid,
+        });
+      }
+    } catch (e) {
+      debugPrint('[FirestoreTaskService] Error syncing return for rework to civicFlowCase: $e');
+    }
+
+    final updatedTask = await getTaskById(tenantId: tenantId, taskId: taskId);
+    if (updatedTask != null) return updatedTask;
+
+    return WorkerTask(
+      id: taskId,
+      tenantId: tenantId,
+      sourceType: SourceType.civicFlowCase,
+      categoryId: 'solid_waste',
+      departmentId: 'solid_waste_management',
+      wardId: 'dehradun_central',
+      title: 'Municipal Task $taskId',
+      instructions: reworkReason,
+      safetyPrecautions: const [],
+      requiredEvidence: const [],
+      location: const TaskLocation(
+        latitude: 30.3165,
+        longitude: 78.0322,
+        addressSummary: 'Dehradun Municipal Area',
+        wardId: 'dehradun_central',
+      ),
+      priority: TaskPriority.p2,
+      status: TaskStatus.returned,
+      reworkReason: reworkReason,
+      returnedAt: now,
+      returnedByUid: supervisorUid,
+      assignedByUid: supervisorUid,
+      assignedAt: now,
+      dueAt: now.add(const Duration(hours: 24)),
+      updatedAt: now,
+      version: 3,
     );
   }
 }

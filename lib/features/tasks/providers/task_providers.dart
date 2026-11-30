@@ -453,6 +453,52 @@ class TaskOperationsNotifier extends StateNotifier<AsyncValue<void>> {
       return false;
     }
   }
+
+  Future<bool> approveTask({
+    required String taskId,
+    String? approvalNote,
+  }) async {
+    final profile = _ref.read(authNotifierProvider).profile;
+    if (profile == null) return false;
+
+    state = const AsyncValue.loading();
+    try {
+      await _repo.approveTask(
+        tenantId: profile.tenantId,
+        taskId: taskId,
+        supervisorUid: profile.uid,
+        approvalNote: approvalNote,
+      );
+      state = const AsyncValue.data(null);
+      return true;
+    } catch (e, st) {
+      state = AsyncValue.error(e, st);
+      return false;
+    }
+  }
+
+  Future<bool> returnTaskForRework({
+    required String taskId,
+    required String reworkReason,
+  }) async {
+    final profile = _ref.read(authNotifierProvider).profile;
+    if (profile == null) return false;
+
+    state = const AsyncValue.loading();
+    try {
+      await _repo.returnTaskForRework(
+        tenantId: profile.tenantId,
+        taskId: taskId,
+        supervisorUid: profile.uid,
+        reworkReason: reworkReason,
+      );
+      state = const AsyncValue.data(null);
+      return true;
+    } catch (e, st) {
+      state = AsyncValue.error(e, st);
+      return false;
+    }
+  }
 }
 
 final taskOperationsProvider =

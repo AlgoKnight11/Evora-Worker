@@ -109,6 +109,22 @@ class WorkerTask {
   final String? helpRequestMessage;
   final DateTime? helpRequestedAt;
 
+  /// Optional resolution and completion fields (Phase 5)
+  final String? completionNote;
+  final DateTime? submittedAt;
+  final String? afterPhotoUrl;
+  final List<String> resolutionEvidenceUrls;
+  final int evidenceCount;
+  final int checklistCompletedCount;
+
+  /// Optional supervisor review and approval fields
+  final DateTime? approvedAt;
+  final String? approvedByUid;
+  final String? approvalNote;
+  final String? reworkReason;
+  final DateTime? returnedAt;
+  final String? returnedByUid;
+
   const WorkerTask({
     required this.id,
     required this.tenantId,
@@ -148,6 +164,18 @@ class WorkerTask {
     this.helpRequestType,
     this.helpRequestMessage,
     this.helpRequestedAt,
+    this.completionNote,
+    this.submittedAt,
+    this.afterPhotoUrl,
+    this.resolutionEvidenceUrls = const [],
+    this.evidenceCount = 0,
+    this.checklistCompletedCount = 0,
+    this.approvedAt,
+    this.approvedByUid,
+    this.approvalNote,
+    this.reworkReason,
+    this.returnedAt,
+    this.returnedByUid,
   });
 
   /// True if the task is currently unclaimed in a team pool.
@@ -193,6 +221,18 @@ class WorkerTask {
     String? helpRequestMessage,
     DateTime? helpRequestedAt,
     bool clearHelp = false,
+    String? completionNote,
+    DateTime? submittedAt,
+    String? afterPhotoUrl,
+    List<String>? resolutionEvidenceUrls,
+    int? evidenceCount,
+    int? checklistCompletedCount,
+    DateTime? approvedAt,
+    String? approvedByUid,
+    String? approvalNote,
+    String? reworkReason,
+    DateTime? returnedAt,
+    String? returnedByUid,
   }) {
     return WorkerTask(
       id: id,
@@ -233,6 +273,18 @@ class WorkerTask {
       helpRequestType: clearHelp ? null : (helpRequestType ?? this.helpRequestType),
       helpRequestMessage: clearHelp ? null : (helpRequestMessage ?? this.helpRequestMessage),
       helpRequestedAt: clearHelp ? null : (helpRequestedAt ?? this.helpRequestedAt),
+      completionNote: completionNote ?? this.completionNote,
+      submittedAt: submittedAt ?? this.submittedAt,
+      afterPhotoUrl: afterPhotoUrl ?? this.afterPhotoUrl,
+      resolutionEvidenceUrls: resolutionEvidenceUrls ?? this.resolutionEvidenceUrls,
+      evidenceCount: evidenceCount ?? this.evidenceCount,
+      checklistCompletedCount: checklistCompletedCount ?? this.checklistCompletedCount,
+      approvedAt: approvedAt ?? this.approvedAt,
+      approvedByUid: approvedByUid ?? this.approvedByUid,
+      approvalNote: approvalNote ?? this.approvalNote,
+      reworkReason: reworkReason ?? this.reworkReason,
+      returnedAt: returnedAt ?? this.returnedAt,
+      returnedByUid: returnedByUid ?? this.returnedByUid,
     );
   }
 
@@ -289,6 +341,22 @@ class WorkerTask {
       helpRequestType: json['helpRequestType'] as String?,
       helpRequestMessage: json['helpRequestMessage'] as String?,
       helpRequestedAt: _parseTaskDateTime(json['helpRequestedAt']),
+      completionNote: json['completionNote'] as String?,
+      submittedAt: _parseTaskDateTime(json['submittedAt']),
+      afterPhotoUrl: json['afterPhotoUrl'] as String?,
+      resolutionEvidenceUrls: (json['resolutionEvidenceUrls'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const [],
+      evidenceCount: (json['evidenceCount'] as num?)?.toInt() ?? 0,
+      checklistCompletedCount:
+          (json['checklistCompletedCount'] as num?)?.toInt() ?? 0,
+      approvedAt: _parseTaskDateTime(json['approvedAt']),
+      approvedByUid: json['approvedByUid'] as String?,
+      approvalNote: json['approvalNote'] as String?,
+      reworkReason: json['reworkReason'] as String?,
+      returnedAt: _parseTaskDateTime(json['returnedAt']),
+      returnedByUid: json['returnedByUid'] as String?,
     );
   }
 
@@ -335,6 +403,23 @@ class WorkerTask {
       if (helpRequestMessage != null) 'helpRequestMessage': helpRequestMessage,
       if (helpRequestedAt != null)
         'helpRequestedAt': helpRequestedAt!.toUtc().toIso8601String(),
+      if (completionNote != null) 'completionNote': completionNote,
+      if (submittedAt != null)
+        'submittedAt': submittedAt!.toUtc().toIso8601String(),
+      if (afterPhotoUrl != null) 'afterPhotoUrl': afterPhotoUrl,
+      if (resolutionEvidenceUrls.isNotEmpty)
+        'resolutionEvidenceUrls': resolutionEvidenceUrls,
+      if (evidenceCount > 0) 'evidenceCount': evidenceCount,
+      if (checklistCompletedCount > 0)
+        'checklistCompletedCount': checklistCompletedCount,
+      if (approvedAt != null)
+        'approvedAt': approvedAt!.toUtc().toIso8601String(),
+      if (approvedByUid != null) 'approvedByUid': approvedByUid,
+      if (approvalNote != null) 'approvalNote': approvalNote,
+      if (reworkReason != null) 'reworkReason': reworkReason,
+      if (returnedAt != null)
+        'returnedAt': returnedAt!.toUtc().toIso8601String(),
+      if (returnedByUid != null) 'returnedByUid': returnedByUid,
     };
   }
 }

@@ -393,6 +393,282 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
     }
   }
 
+  Future<void> _handleApproveTask(
+      WorkerTask task, AppLocalizations? l10n) async {
+    final noteController = TextEditingController();
+    final shouldApprove = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Row(
+          children: [
+            Icon(Icons.verified_rounded, color: Color(0xFF00E676), size: 28),
+            SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Supervisor Sign-off',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
+              ),
+            ),
+          ],
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Approve this task and mark the linked citizen grievance as resolved in the municipal system.',
+                style: TextStyle(fontSize: 13.5, height: 1.4),
+              ),
+              if (task.completionNote != null &&
+                  task.completionNote!.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.grey.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Crew Completion Note:',
+                        style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.grey),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        task.completionNote!,
+                        style: const TextStyle(
+                            fontSize: 13, fontWeight: FontWeight.w500),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
+              const Text(
+                'Supervisor Note (Optional):',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 6),
+              TextField(
+                controller: noteController,
+                maxLines: 2,
+                decoration: InputDecoration(
+                  hintText: 'e.g. Work verified on-site by Ward Supervisor',
+                  hintStyle: const TextStyle(fontSize: 12.5),
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10)),
+                  contentPadding: const EdgeInsets.all(12),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            key: const Key('btn_confirm_approve_task'),
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF00E676),
+              foregroundColor: const Color(0xFF02130C),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10)),
+            ),
+            child: const Text('Approve & Close',
+                style: TextStyle(fontWeight: FontWeight.w800)),
+          ),
+        ],
+      ),
+    );
+
+    if (shouldApprove == true && mounted) {
+      setState(() => _isProcessingAction = true);
+      final success = await ref
+          .read(taskOperationsProvider.notifier)
+          .approveTask(
+            taskId: task.id,
+            approvalNote: noteController.text.trim().isEmpty
+                ? null
+                : noteController.text.trim(),
+          );
+      if (!mounted) return;
+      setState(() => _isProcessingAction = false);
+
+      if (success) {
+        ref.invalidate(taskDetailProvider(task.id));
+        ref.invalidate(tasksStreamProvider);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Task approved & citizen grievance resolved!'),
+            backgroundColor: Color(0xFF00E676),
+            duration: Duration(seconds: 4),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+                'Failed to approve task. Please check network connection.'),
+            backgroundColor: EvoraColors.error,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _handleRequestRework(
+      WorkerTask task, AppLocalizations? l10n) async {
+    final reasonController = TextEditingController();
+    String? selectedPreset;
+    final presets = [
+      'Incomplete waste removal / debris remaining',
+      'Area not disinfected or washed',
+      'After photo unclear / insufficient evidence',
+      'Additional site cleanup required',
+    ];
+
+    final shouldReturn = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Row(
+            children: [
+              Icon(Icons.replay_rounded, color: Color(0xFFD97706), size: 28),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Request Rework',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
+                ),
+              ),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Return this task to the field crew with specific rework instructions.',
+                  style: TextStyle(fontSize: 13.5, height: 1.4),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Quick Reasons:',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: presets.map((preset) {
+                    final isSelected = selectedPreset == preset;
+                    return FilterChip(
+                      label: Text(preset, style: const TextStyle(fontSize: 11)),
+                      selected: isSelected,
+                      selectedColor:
+                          const Color(0xFFD97706).withValues(alpha: 0.2),
+                      checkmarkColor: const Color(0xFFD97706),
+                      onSelected: (val) {
+                        setDialogState(() {
+                          selectedPreset = val ? preset : null;
+                          if (val) reasonController.text = preset;
+                        });
+                      },
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Rework Instructions (Required):',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 6),
+                TextField(
+                  controller: reasonController,
+                  maxLines: 3,
+                  decoration: InputDecoration(
+                    hintText: 'Describe specifically what needs to be redone...',
+                    hintStyle: const TextStyle(fontSize: 12.5),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                    contentPadding: const EdgeInsets.all(12),
+                  ),
+                  onChanged: (_) => setDialogState(() {}),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              key: const Key('btn_confirm_return_rework'),
+              onPressed: reasonController.text.trim().length >= 4
+                  ? () => Navigator.pop(ctx, true)
+                  : null,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFD97706),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10)),
+              ),
+              child: const Text('Send for Rework',
+                  style: TextStyle(fontWeight: FontWeight.w800)),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (shouldReturn == true && mounted) {
+      setState(() => _isProcessingAction = true);
+      final success = await ref
+          .read(taskOperationsProvider.notifier)
+          .returnTaskForRework(
+            taskId: task.id,
+            reworkReason: reasonController.text.trim(),
+          );
+      if (!mounted) return;
+      setState(() => _isProcessingAction = false);
+
+      if (success) {
+        ref.invalidate(taskDetailProvider(task.id));
+        ref.invalidate(tasksStreamProvider);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Task returned to field crew for rework.'),
+            backgroundColor: Color(0xFFD97706),
+            duration: Duration(seconds: 4),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Failed to return task. Please try again.'),
+            backgroundColor: EvoraColors.error,
+          ),
+        );
+      }
+    }
+  }
+
   Future<void> _handleRequestHelp(
       WorkerTask task, AppLocalizations? l10n) async {
     final profile = ref.read(authNotifierProvider).profile;
@@ -743,6 +1019,21 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                   const SizedBox(height: 14),
                 ],
 
+                if (task.status == TaskStatus.submittedForReview) ...[
+                  _buildSupervisorReviewCard(context, task, isDark, l10n),
+                  const SizedBox(height: 14),
+                ],
+
+                if (task.status == TaskStatus.returned) ...[
+                  _buildReturnedForReworkBanner(context, task, isDark, l10n),
+                  const SizedBox(height: 14),
+                ],
+
+                if (task.status == TaskStatus.approved) ...[
+                  _buildApprovedBanner(context, task, isDark, l10n),
+                  const SizedBox(height: 14),
+                ],
+
                 // 2. Location & Dispatch Coordinates Card
                 _buildLocationCard(context, task, isDark, l10n),
                 const SizedBox(height: 14),
@@ -862,7 +1153,10 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Row 1: Priority + Status + SLA
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -886,9 +1180,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
               TaskStatusBadge(status: task.status),
-              const Spacer(),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
@@ -2071,7 +2363,116 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
       );
     }
 
-    // Default / Review / Other
+    // 6. Submitted for Review (Supervisor Approval & Rework Desk)
+    if (task.status == TaskStatus.submittedForReview) {
+      return Row(
+        children: [
+          Expanded(
+            flex: 2,
+            child: OutlinedButton.icon(
+              key: const Key('btn_request_rework_detail'),
+              onPressed: () => _handleRequestRework(task, l10n),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFFD97706),
+                side: const BorderSide(color: Color(0xFFD97706), width: 1.5),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                padding: const EdgeInsets.symmetric(vertical: 14),
+              ),
+              icon: const Icon(Icons.replay_rounded, size: 18),
+              label: const Text(
+                'Rework',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            flex: 3,
+            child: ElevatedButton.icon(
+              key: const Key('btn_approve_task_detail'),
+              onPressed: () => _handleApproveTask(task, l10n),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF00E676),
+                foregroundColor: const Color(0xFF02130C),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                elevation: 0,
+              ),
+              icon: const Icon(Icons.verified_rounded, size: 20),
+              label: const Text(
+                'Approve & Close',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    // 7. Returned for Rework
+    if (task.status == TaskStatus.returned) {
+      return SizedBox(
+        width: double.infinity,
+        child: ElevatedButton.icon(
+          key: const Key('btn_resume_rework_detail'),
+          onPressed: () => _handleStartWork(task, l10n),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xFFD97706),
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            elevation: 0,
+          ),
+          icon: const Icon(Icons.play_arrow_rounded, size: 20),
+          label: const Text(
+            'Resume Work on Rework',
+            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+          ),
+        ),
+      );
+    }
+
+    // 8. Approved & Resolved
+    if (task.status == TaskStatus.approved) {
+      return Container(
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+        decoration: BoxDecoration(
+          color: const Color(0xFF00E676).withValues(alpha: 0.15),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: const Color(0xFF00E676).withValues(alpha: 0.4),
+            width: 1,
+          ),
+        ),
+        child: const Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.check_circle_rounded,
+                color: Color(0xFF00E676), size: 20),
+            SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                'Grievance Resolved • Approved by Supervisor',
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF00E676),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    // Default / Other
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
       decoration: BoxDecoration(
@@ -2082,8 +2483,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
       ),
       child: Center(
         child: Text(
-          l10n?.taskDetailActionReview ??
-              'Task Submitted • Awaiting Supervisor Review',
+          l10n?.taskDetailActionReview ?? 'Task Completed • Awaiting Review',
           style: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w700,
@@ -2092,6 +2492,339 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                 : EvoraColors.onSurfaceVariant,
           ),
         ),
+      ),
+    );
+  }
+
+  String _formatDateTime(DateTime dt) {
+    return '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+  }
+
+  Widget _buildSupervisorReviewCard(BuildContext context, WorkerTask task,
+      bool isDark, AppLocalizations? l10n) {
+    return Container(
+      key: const Key('card_supervisor_review'),
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF0F291E) : const Color(0xFFF0FDF4),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: const Color(0xFF00E676).withValues(alpha: 0.4),
+          width: 1.5,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF00E676).withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.fact_check_rounded,
+                  color: Color(0xFF00E676),
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Supervisor Verification Desk',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: isDark ? Colors.white : const Color(0xFF064E3B),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Review evidence submitted by field crew',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color:
+                            isDark ? Colors.white70 : const Color(0xFF047857),
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          if (task.completionNote != null &&
+              task.completionNote!.isNotEmpty) ...[
+            Text(
+              'Field Resolution Note:',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: isDark ? Colors.white70 : const Color(0xFF065F46),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? Colors.black.withValues(alpha: 0.25)
+                    : Colors.white,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.08)
+                      : const Color(0xFFE2E8F0),
+                ),
+              ),
+              child: Text(
+                task.completionNote!,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  height: 1.4,
+                  color: isDark ? Colors.white : EvoraColors.onSurface,
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+          ],
+          if (task.afterPhotoUrl != null && task.afterPhotoUrl!.isNotEmpty) ...[
+            Text(
+              'Resolution Evidence (After Photo):',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: isDark ? Colors.white70 : const Color(0xFF065F46),
+              ),
+            ),
+            const SizedBox(height: 6),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Image.network(
+                task.afterPhotoUrl!,
+                height: 180,
+                width: double.infinity,
+                fit: BoxFit.cover,
+                errorBuilder: (context, error, stackTrace) => Container(
+                  height: 100,
+                  color: Colors.grey.withValues(alpha: 0.1),
+                  child: const Center(
+                    child: Icon(Icons.broken_image_rounded, color: Colors.grey),
+                  ),
+                ),
+                loadingBuilder: (_, child, progress) {
+                  if (progress == null) return child;
+                  return Container(
+                    height: 180,
+                    color: Colors.grey.withValues(alpha: 0.08),
+                    child: const Center(
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 14),
+          ],
+          Row(
+            children: [
+              Icon(
+                Icons.schedule_rounded,
+                size: 14,
+                color: isDark ? Colors.white60 : const Color(0xFF047857),
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  'Submitted: ${task.submittedAt != null ? _formatDateTime(task.submittedAt!) : "Recently"}',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: isDark ? Colors.white60 : const Color(0xFF047857),
+                  ),
+                ),
+              ),
+              if (task.evidenceCount > 0) ...[
+                const SizedBox(width: 8),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF00E676).withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    '${task.evidenceCount} Evidence files',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF00E676),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildReturnedForReworkBanner(BuildContext context, WorkerTask task,
+      bool isDark, AppLocalizations? l10n) {
+    return Container(
+      key: const Key('banner_task_returned_rework'),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF2E1F08) : const Color(0xFFFFFBEB),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: const Color(0xFFD97706).withValues(alpha: 0.4),
+          width: 1.5,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.assignment_return_rounded,
+                color: Color(0xFFD97706),
+                size: 24,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Rework Requested by Supervisor',
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w800,
+                    color: isDark ? Colors.white : const Color(0xFF92400E),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (task.reworkReason != null && task.reworkReason!.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: isDark ? Colors.black26 : Colors.white,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: const Color(0xFFD97706).withValues(alpha: 0.2),
+                ),
+              ),
+              child: Text(
+                task.reworkReason!,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  height: 1.4,
+                  color: isDark ? Colors.white : const Color(0xFF78350F),
+                ),
+              ),
+            ),
+          ],
+          if (task.returnedAt != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Returned on: ${_formatDateTime(task.returnedAt!)}',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: isDark ? Colors.white60 : const Color(0xFFB45309),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildApprovedBanner(BuildContext context, WorkerTask task,
+      bool isDark, AppLocalizations? l10n) {
+    return Container(
+      key: const Key('banner_task_approved'),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF042F1A) : const Color(0xFFECFDF5),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: const Color(0xFF00E676).withValues(alpha: 0.4),
+          width: 1.5,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.verified_rounded,
+                color: Color(0xFF00E676),
+                size: 24,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Resolution Verified & Approved',
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w800,
+                    color: isDark ? Colors.white : const Color(0xFF065F46),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (task.approvalNote != null && task.approvalNote!.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: isDark ? Colors.black26 : Colors.white,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: const Color(0xFF00E676).withValues(alpha: 0.2),
+                ),
+              ),
+              child: Text(
+                task.approvalNote!,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  height: 1.4,
+                  color: isDark ? Colors.white : const Color(0xFF047857),
+                ),
+              ),
+            ),
+          ],
+          if (task.approvedAt != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Approved on: ${_formatDateTime(task.approvedAt!)}',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: isDark ? Colors.white60 : const Color(0xFF047857),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

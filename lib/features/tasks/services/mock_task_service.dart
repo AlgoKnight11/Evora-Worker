@@ -730,6 +730,58 @@ class MockTaskService implements TaskRepository {
     return updated;
   }
 
+  @override
+  Future<WorkerTask> approveTask({
+    required String tenantId,
+    required String taskId,
+    required String supervisorUid,
+    String? approvalNote,
+  }) async {
+    if (simulateDelay) await Future.delayed(const Duration(milliseconds: 300));
+    final index = _tasks.indexWhere((t) => t.id == taskId);
+    if (index == -1) {
+      throw StateError('Task $taskId not found in MockTaskService');
+    }
+
+    final updated = _tasks[index].copyWith(
+      status: TaskStatus.approved,
+      approvedAt: DateTime.now(),
+      approvedByUid: supervisorUid,
+      approvalNote: approvalNote,
+      version: _tasks[index].version + 1,
+      updatedAt: DateTime.now(),
+    );
+    _tasks[index] = updated;
+    _streamController.add(List.unmodifiable(_tasks));
+    return updated;
+  }
+
+  @override
+  Future<WorkerTask> returnTaskForRework({
+    required String tenantId,
+    required String taskId,
+    required String supervisorUid,
+    required String reworkReason,
+  }) async {
+    if (simulateDelay) await Future.delayed(const Duration(milliseconds: 300));
+    final index = _tasks.indexWhere((t) => t.id == taskId);
+    if (index == -1) {
+      throw StateError('Task $taskId not found in MockTaskService');
+    }
+
+    final updated = _tasks[index].copyWith(
+      status: TaskStatus.returned,
+      reworkReason: reworkReason,
+      returnedAt: DateTime.now(),
+      returnedByUid: supervisorUid,
+      version: _tasks[index].version + 1,
+      updatedAt: DateTime.now(),
+    );
+    _tasks[index] = updated;
+    _streamController.add(List.unmodifiable(_tasks));
+    return updated;
+  }
+
   void dispose() {
     _streamController.close();
     _safetyStreamController.close();

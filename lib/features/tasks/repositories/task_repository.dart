@@ -162,4 +162,22 @@ abstract class TaskRepository {
     List<MeasurementRecord>? measurements,
     AcknowledgementRecord? acknowledgement,
   });
+
+  /// Approve task completion as a municipal supervisor.
+  /// Sets task status to `approved` and dual-writes the linked citizen grievance to `resolved`.
+  Future<WorkerTask> approveTask({
+    required String tenantId,
+    required String taskId,
+    required String supervisorUid,
+    String? approvalNote,
+  });
+
+  /// Request rework on a submitted task as a municipal supervisor.
+  /// Sets task status to `returned` with rework instructions and dual-writes grievance back to `in_progress`.
+  Future<WorkerTask> returnTaskForRework({
+    required String tenantId,
+    required String taskId,
+    required String supervisorUid,
+    required String reworkReason,
+  });
 }
