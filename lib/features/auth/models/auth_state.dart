@@ -17,6 +17,7 @@ class AuthState {
   final AuthStatus status;
   final WorkerProfile? profile;
   final String? phoneNumber;
+  final String? email;
   final String? verificationId;
   final int? resendToken;
   final String? errorMessage;
@@ -26,6 +27,7 @@ class AuthState {
     this.status = AuthStatus.unauthenticated,
     this.profile,
     this.phoneNumber,
+    this.email,
     this.verificationId,
     this.resendToken,
     this.errorMessage,
@@ -40,6 +42,7 @@ class AuthState {
     AuthStatus? status,
     WorkerProfile? profile,
     String? phoneNumber,
+    String? email,
     String? verificationId,
     int? resendToken,
     String? errorMessage,
@@ -51,6 +54,7 @@ class AuthState {
       status: status ?? this.status,
       profile: profile ?? this.profile,
       phoneNumber: phoneNumber ?? this.phoneNumber,
+      email: clearVerification ? null : (email ?? this.email),
       verificationId: clearVerification ? null : (verificationId ?? this.verificationId),
       resendToken: clearVerification ? null : (resendToken ?? this.resendToken),
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),

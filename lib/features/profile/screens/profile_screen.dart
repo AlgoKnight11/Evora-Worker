@@ -94,12 +94,21 @@ class ProfileScreen extends ConsumerWidget {
     final localeState = ref.watch(localeProvider);
     final authState = ref.watch(authNotifierProvider);
     final profile = authState.profile;
+    final isSupervisor = profile?.isSupervisor ?? false;
 
-    final displayName = profile?.displayName ?? 'Field Worker';
+    final displayName =
+        profile?.displayName ?? (isSupervisor ? 'Ward Supervisor' : 'Field Worker');
     final employeeCode = profile?.employeeCode ?? 'EVR-MUNICIPAL';
-    final department = profile?.departmentName ??
-        profile?.departmentId ??
-        l10n.profileDepartmentPending;
+    final contactLabel =
+        (profile?.email != null && profile!.email!.isNotEmpty)
+            ? profile.email!
+            : (profile?.phoneNumber ?? '');
+    final department = (profile?.departmentName != null &&
+            profile!.departmentName!.isNotEmpty)
+        ? profile.departmentName!
+        : (profile?.departmentId.isNotEmpty == true
+            ? profile!.departmentId
+            : l10n.profileDepartmentPending);
     final crew = profile?.teamName ?? profile?.teamId ?? 'Municipal Quick Response';
     final supervisor = profile?.supervisorName ?? l10n.profileSupervisorPending;
     final supervisorPhone = profile?.supervisorPhone ?? '112';
@@ -161,15 +170,19 @@ class ProfileScreen extends ConsumerWidget {
                                   vertical: 2,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: EvoraColors.emeraldAccent.withValues(alpha: 0.12),
+                                  color: isSupervisor
+                                      ? const Color(0xFFF59E0B).withValues(alpha: 0.15)
+                                      : EvoraColors.emeraldAccent.withValues(alpha: 0.12),
                                   borderRadius: BorderRadius.circular(4),
                                 ),
-                                child: const Text(
-                                  'ACTIVE',
+                                child: Text(
+                                  isSupervisor ? 'SUPERVISOR' : 'FIELD WORKER',
                                   style: TextStyle(
                                     fontSize: 10,
                                     fontWeight: FontWeight.w800,
-                                    color: EvoraColors.pinePrimary,
+                                    color: isSupervisor
+                                        ? const Color(0xFFB45309)
+                                        : EvoraColors.pinePrimary,
                                   ),
                                 ),
                               ),
@@ -177,7 +190,8 @@ class ProfileScreen extends ConsumerWidget {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'ID: $employeeCode • ${profile?.phoneNumber ?? ""}',
+                            'ID: $employeeCode${contactLabel.isNotEmpty ? " • $contactLabel" : ""}',
+                            overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: EvoraColors.onSurfaceVariant,
                               fontWeight: FontWeight.w500,
@@ -191,20 +205,22 @@ class ProfileScreen extends ConsumerWidget {
                 const Divider(height: 24),
                 _InfoRow(
                   icon: Icons.business_outlined,
-                  label: l10n.profileDepartmentLabel,
+                  label: isSupervisor ? 'Inspectorate' : l10n.profileDepartmentLabel,
                   value: '$department ($crew)',
                 ),
                 const SizedBox(height: 12),
                 _InfoRow(
                   icon: Icons.map_outlined,
-                  label: 'Authorized Service Area',
+                  label: isSupervisor ? 'Supervisory Jurisdiction' : 'Authorized Service Area',
                   value: serviceAreas,
                 ),
                 const SizedBox(height: 12),
                 _InfoRow(
                   icon: Icons.support_agent_rounded,
-                  label: l10n.profileSupervisorLabel,
-                  value: '$supervisor ($supervisorPhone)',
+                  label: isSupervisor ? 'Authority Level' : l10n.profileSupervisorLabel,
+                  value: isSupervisor
+                      ? 'Municipal Verification & Grievance Closure'
+                      : '$supervisor ($supervisorPhone)',
                 ),
               ],
             ),

@@ -177,3 +177,22 @@ enum SyncConnectionState {
   offline,
   syncing,
 }
+
+enum StaffRole {
+  fieldWorker('field_worker'),
+  supervisor('supervisor');
+
+  final String value;
+  const StaffRole(this.value);
+
+  bool get isSupervisor => this == supervisor;
+  bool get isFieldWorker => this == fieldWorker;
+
+  static StaffRole fromValue(String? raw) {
+    final normalized = raw?.trim().toLowerCase();
+    if (normalized == 'supervisor' || normalized == 'ward_supervisor') {
+      return StaffRole.supervisor;
+    }
+    return StaffRole.fieldWorker;
+  }
+}

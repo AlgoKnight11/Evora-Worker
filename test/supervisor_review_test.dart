@@ -3,6 +3,7 @@ import 'package:evora_workers/domain/models/worker_profile.dart';
 import 'package:evora_workers/domain/models/worker_task.dart';
 import 'package:evora_workers/features/auth/providers/auth_provider.dart';
 import 'package:evora_workers/features/auth/services/mock_auth_service.dart';
+import 'package:evora_workers/features/overview/screens/overview_screen.dart';
 import 'package:evora_workers/features/tasks/providers/task_providers.dart';
 import 'package:evora_workers/features/tasks/screens/task_detail_screen.dart';
 import 'package:evora_workers/features/tasks/services/mock_task_service.dart';
@@ -24,11 +25,28 @@ void main() {
     employeeCode: 'EVR-SWM-4091',
     displayName: 'Rajesh Kumar',
     phoneNumber: '+919999999999',
+    role: StaffRole.fieldWorker,
     departmentId: 'dept-swm',
     departmentName: 'Solid Waste Management',
     teamId: 'crew-alpha-12',
     teamName: 'Doon Valley Sanitation Crew',
     authorizedServiceAreaIds: ['ward-12', 'ward-13', 'ward-14'],
+    isActive: true,
+  );
+
+  const testSupervisor = WorkerProfile(
+    uid: 'mock-supervisor-bhavya-001',
+    tenantId: 'tenant_dehradun_01',
+    employeeCode: 'EVR-SUP-1001',
+    displayName: 'Bhavya Pandey',
+    phoneNumber: '+919412000001',
+    email: 'bhavyapandey22995@gmail.com',
+    role: StaffRole.supervisor,
+    departmentId: '',
+    departmentName: 'Municipal Inspectorate',
+    teamId: 'zone-dehradun-hq',
+    teamName: 'Dehradun Ward Inspectorate',
+    authorizedServiceAreaIds: ['dehradun-central', 'rajpur-road'],
     isActive: true,
   );
 
@@ -164,7 +182,7 @@ void main() {
       expect(fetched?.reworkReason, 'Debris left around collection bin.');
     });
 
-    testWidgets('TaskDetailScreen shows Supervisor Review Desk and action buttons when submittedForReview',
+    testWidgets('TaskDetailScreen shows Supervisor Review Desk and action buttons for Supervisor when submittedForReview',
         (tester) async {
       tester.view.physicalSize = const Size(800, 1200);
       tester.view.devicePixelRatio = 1.0;
@@ -175,7 +193,7 @@ void main() {
 
       final mockService = MockTaskService(simulateDelay: false);
       final authNotifier = AuthNotifier(MockAuthService());
-      authNotifier.setAuthenticatedWorker(testWorker);
+      authNotifier.setAuthenticatedWorker(testSupervisor);
 
       // Retrieve existing task and set it to submittedForReview
       final original = await mockService.getTaskById(
@@ -214,6 +232,123 @@ void main() {
       expect(find.byKey(const Key('btn_request_rework_detail')), findsOneWidget);
       expect(find.text('Approve & Close'), findsOneWidget);
       expect(find.text('Rework'), findsOneWidget);
+    });
+
+    testWidgets('TaskDetailScreen hides Supervisor approval buttons from Field Worker when submittedForReview',
+        (tester) async {
+      tester.view.physicalSize = const Size(800, 1200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final mockService = MockTaskService(simulateDelay: false);
+      final authNotifier = AuthNotifier(MockAuthService());
+      authNotifier.setAuthenticatedWorker(testWorker);
+
+      final original = await mockService.getTaskById(
+        tenantId: 'tenant_dehradun_01',
+        taskId: 'task_swm_001',
+      );
+      final reviewTask = original!.copyWith(
+        status: TaskStatus.submittedForReview,
+        completionNote: 'All garbage lifted and disinfected.',
+        submittedAt: DateTime.now(),
+      );
+
+      await tester.pumpWidget(
+        buildTestApp(
+          overrides: [
+            taskRepositoryProvider.overrideWithValue(mockService),
+            taskDetailProvider('task_swm_001').overrideWith((ref) => reviewTask),
+            authNotifierProvider.overrideWith((ref) => authNotifier),
+          ],
+          child: const TaskDetailScreen(taskId: 'task_swm_001'),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      // Field worker must NOT see supervisor approval or rework action buttons
+      expect(find.byKey(const Key('btn_approve_task_detail')), findsNothing);
+      expect(find.byKey(const Key('btn_request_rework_detail')), findsNothing);
+      expect(find.byKey(const Key('card_supervisor_review')), findsNothing);
+
+      // Sees read-only worker status instead
+      expect(find.byKey(const Key('card_worker_submitted_evidence')), findsOneWidget);
+      expect(find.byKey(const Key('banner_worker_awaiting_review')), findsOneWidget);
+    });
+
+    testWidgets('TaskDetailScreen hides Field Worker labor buttons for Supervisor on inProgress task',
+        (tester) async {
+      tester.view.physicalSize = const Size(800, 1200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final mockService = MockTaskService(simulateDelay: false);
+      final authNotifier = AuthNotifier(MockAuthService());
+      authNotifier.setAuthenticatedWorker(testSupervisor);
+
+      final original = await mockService.getTaskById(
+        tenantId: 'tenant_dehradun_01',
+        taskId: 'task_swm_004',
+      );
+      final inProgressTask = original!.copyWith(status: TaskStatus.inProgress);
+
+      await tester.pumpWidget(
+        buildTestApp(
+          overrides: [
+            taskRepositoryProvider.overrideWithValue(mockService),
+            taskDetailProvider('task_swm_004').overrideWith((ref) => inProgressTask),
+            authNotifierProvider.overrideWith((ref) => authNotifier),
+          ],
+          child: const TaskDetailScreen(taskId: 'task_swm_004'),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('btn_complete_task_detail')), findsNothing);
+      expect(find.byKey(const Key('btn_pause_work_detail')), findsNothing);
+      expect(find.byKey(const Key('btn_request_help_detail')), findsNothing);
+      expect(find.byKey(const Key('banner_supervisor_oversight_bar')), findsOneWidget);
+    });
+
+    testWidgets('OverviewScreen displays Supervisor Verification queue and hides worker duty switch for Supervisor',
+        (tester) async {
+      tester.view.physicalSize = const Size(800, 1200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final mockService = MockTaskService(simulateDelay: false);
+      final authNotifier = AuthNotifier(MockAuthService());
+      authNotifier.setAuthenticatedWorker(testSupervisor);
+
+      await tester.pumpWidget(
+        buildTestApp(
+          overrides: [
+            taskRepositoryProvider.overrideWithValue(mockService),
+            authNotifierProvider.overrideWith((ref) => authNotifier),
+          ],
+          child: const OverviewScreen(),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      expect(find.text('Bhavya Pandey'), findsOneWidget);
+      expect(find.text('SUPERVISOR'), findsOneWidget);
+      expect(find.text('Pending Review'), findsOneWidget);
+      expect(find.byKey(const Key('section_supervisor_pending_reviews')), findsOneWidget);
+      expect(find.text('On Duty'), findsNothing);
+      expect(find.text('Off Duty'), findsNothing);
     });
 
     testWidgets('TaskDetailScreen shows Rework Banner when task is returned',

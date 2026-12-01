@@ -296,12 +296,15 @@ class MockTaskService implements TaskRepository {
     required String tenantId,
     required String workerUid,
     String? teamId,
+    bool isSupervisor = false,
   }) {
     final dismissed = _dismissedPoolTasks[workerUid] ?? {};
 
     return _tasks.where((task) {
       if (task.tenantId != tenantId) return false;
       if (dismissed.contains(task.id)) return false;
+
+      if (isSupervisor) return true;
 
       // 1. Individually assigned to this worker or default demo worker in sandbox mode
       if (task.workerUid == workerUid || task.workerUid == 'mock-worker-rajesh-001') return true;
@@ -321,12 +324,14 @@ class MockTaskService implements TaskRepository {
       });
   }
 
-  void _emitUpdatedTasks(String tenantId, String workerUid, String? teamId, [String? departmentId]) {
+  void _emitUpdatedTasks(String tenantId, String workerUid, String? teamId,
+      [String? departmentId, bool isSupervisor = false]) {
     if (!_streamController.isClosed) {
       _streamController.add(_filterForWorker(
         tenantId: tenantId,
         workerUid: workerUid,
         teamId: teamId,
+        isSupervisor: isSupervisor,
       ));
     }
   }
@@ -337,9 +342,10 @@ class MockTaskService implements TaskRepository {
     required String workerUid,
     String? teamId,
     String? departmentId,
+    bool isSupervisor = false,
   }) {
     // Schedule initial emission
-    Future.microtask(() => _emitUpdatedTasks(tenantId, workerUid, teamId, departmentId));
+    Future.microtask(() => _emitUpdatedTasks(tenantId, workerUid, teamId, departmentId, isSupervisor));
     return _streamController.stream;
   }
 
@@ -349,12 +355,14 @@ class MockTaskService implements TaskRepository {
     required String workerUid,
     String? teamId,
     String? departmentId,
+    bool isSupervisor = false,
   }) async {
     await _maybeDelay();
     return _filterForWorker(
       tenantId: tenantId,
       workerUid: workerUid,
       teamId: teamId,
+      isSupervisor: isSupervisor,
     );
   }
 

@@ -74,8 +74,10 @@ class UnregisteredWorkerDialog extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             Text(
-              l10n?.authUnregisteredMessage(phoneNumber) ??
-                  'The mobile number $phoneNumber is not listed in municipal field records. Contact your supervisor to activate your account.',
+              phoneNumber.contains('@')
+                  ? 'The email address $phoneNumber is not listed in municipal staff records. Self-registration is disabled; contact municipal control to activate access.'
+                  : (l10n?.authUnregisteredMessage(phoneNumber) ??
+                      'The mobile number $phoneNumber is not listed in municipal field records. Contact your supervisor to activate your account.'),
               textAlign: TextAlign.center,
               style: const TextStyle(
                 fontSize: 14,

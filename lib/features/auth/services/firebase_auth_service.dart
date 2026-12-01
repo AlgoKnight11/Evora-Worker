@@ -2,10 +2,11 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../domain/enums/worker_enums.dart';
 import '../../../domain/models/worker_profile.dart';
 import '../../../domain/repositories/auth_repository.dart';
 
-/// Exception thrown when an authenticated phone number is not listed
+/// Exception thrown when an authenticated phone number or email is not listed
 /// in the municipal provisioned member directory.
 class UnregisteredWorkerException implements Exception {
   final String phoneNumber;
@@ -13,7 +14,7 @@ class UnregisteredWorkerException implements Exception {
 
   const UnregisteredWorkerException(
     this.phoneNumber, [
-    this.message = 'Phone number is not provisioned as an active field worker.',
+    this.message = 'Account is not provisioned as an active municipal staff member.',
   ]);
 
   @override
@@ -156,13 +157,14 @@ class FirebaseAuthService implements AuthRepository {
         employeeCode: 'EVR-SWM-4091',
         displayName: 'Rajesh Kumar',
         phoneNumber: e164Phone,
+        role: StaffRole.fieldWorker,
         departmentId: 'dept-swm',
         departmentName: 'Solid Waste Management',
         teamId: 'crew-alpha-12',
         teamName: 'Doon Valley Sanitation Crew',
         authorizedServiceAreaIds: const ['dehradun-central', 'rajpur-road', 'clock-tower'],
-        supervisorName: 'Sanjay Sharma (Sanitation Officer)',
-        supervisorPhone: '+919412000001',
+        supervisorName: 'Bhavya Pandey (Ward Supervisor)',
+        supervisorPhone: 'bhavyapandey22995@gmail.com',
         isActive: true,
         isContractor: false,
         lastSessionValidatedAt: DateTime.now(),
@@ -249,13 +251,14 @@ class FirebaseAuthService implements AuthRepository {
         employeeCode: 'EVR-SWM-4091',
         displayName: 'Rajesh Kumar',
         phoneNumber: phone,
+        role: StaffRole.fieldWorker,
         departmentId: 'dept-swm',
         departmentName: 'Solid Waste Management',
         teamId: 'crew-alpha-12',
         teamName: 'Doon Valley Sanitation Crew',
         authorizedServiceAreaIds: const ['dehradun-central', 'rajpur-road', 'clock-tower'],
-        supervisorName: 'Sanjay Sharma (Sanitation Officer)',
-        supervisorPhone: '+919412000001',
+        supervisorName: 'Bhavya Pandey (Ward Supervisor)',
+        supervisorPhone: 'bhavyapandey22995@gmail.com',
         isActive: true,
         isContractor: false,
         lastSessionValidatedAt: DateTime.now(),
@@ -281,9 +284,160 @@ class FirebaseAuthService implements AuthRepository {
     throw UnregisteredWorkerException(phone);
   }
 
+  /// Designated supervisor email provisioned for Uttarakhand / Dehradun oversight.
+  static const String designatedSupervisorEmail = 'bhavyapandey22995@gmail.com';
+
+  @override
+  Future<WorkerProfile> signInWithEmail({
+    required String email,
+    required String password,
+  }) async {
+    final cleanEmail = email.trim().toLowerCase();
+    if (cleanEmail.isEmpty || !cleanEmail.contains('@')) {
+      throw Exception('Please enter a valid municipal staff email address.');
+    }
+    if (password.isEmpty) {
+      throw Exception('Please enter your password.');
+    }
+
+    UserCredential userCredential;
+    try {
+      userCredential = await _auth.signInWithEmailAndPassword(
+        email: cleanEmail,
+        password: password,
+      );
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'invalid-email') {
+        throw Exception('Please enter a valid municipal staff email address.');
+      } else if (e.code == 'user-disabled') {
+        throw Exception('This municipal staff account has been disabled.');
+      } else if (e.code == 'too-many-requests') {
+        throw Exception('Too many sign-in attempts. Please wait a moment and try again.');
+      } else if (e.code == 'wrong-password' ||
+          e.code == 'invalid-credential' ||
+          e.code == 'user-not-found') {
+        throw Exception(
+          'Invalid email or password. If this email uses Google Sign-In or does not have a password set yet, tap "Forgot / Set Password?" below.',
+        );
+      }
+      throw Exception(e.message ?? 'Email sign-in failed. Please try again.');
+    }
+
+    final user = userCredential.user;
+    if (user == null) {
+      throw Exception('Firebase authentication returned null user.');
+    }
+
+    final profile = await _fetchAndValidateWorkerByEmail(user.uid, cleanEmail);
+    _cachedProfile = profile;
+    _profileController.add(profile);
+    return profile;
+  }
+
+  @override
+  Future<void> sendPasswordResetEmail({required String email}) async {
+    final cleanEmail = email.trim().toLowerCase();
+    if (cleanEmail.isEmpty || !cleanEmail.contains('@')) {
+      throw Exception('Please enter a valid email address first.');
+    }
+    await _auth.sendPasswordResetEmail(email: cleanEmail);
+  }
+
+  /// Validates provisioned email membership in `tenants/{tenantId}/members`.
+  /// Zero self-registration: unprovisioned emails (e.g. citizen accounts) are signed out and rejected.
+  Future<WorkerProfile> _fetchAndValidateWorkerByEmail(
+      String uid, String cleanEmail) async {
+    // 1. Designated Municipal Supervisor check
+    if (cleanEmail == designatedSupervisorEmail) {
+      final supervisorProfile = WorkerProfile(
+        uid: uid,
+        tenantId: tenantId,
+        employeeCode: 'EVR-SUP-1001',
+        displayName: 'Bhavya Pandey',
+        phoneNumber: _auth.currentUser?.phoneNumber ?? '+919412000001',
+        email: designatedSupervisorEmail,
+        role: StaffRole.supervisor,
+        departmentId: '', // Supervisor oversees all municipal wings
+        departmentName: 'Municipal Inspectorate',
+        teamId: 'zone-dehradun-hq',
+        teamName: 'Dehradun Ward Inspectorate',
+        authorizedServiceAreaIds: const [
+          'dehradun-central',
+          'rajpur-road',
+          'doon-valley',
+          'clock-tower',
+        ],
+        isActive: true,
+        isContractor: false,
+        lastSessionValidatedAt: DateTime.now(),
+      );
+
+      try {
+        await _firestore
+            .collection('tenants')
+            .doc(tenantId)
+            .collection('members')
+            .doc(uid)
+            .set(supervisorProfile.toJson(), SetOptions(merge: true));
+      } catch (_) {}
+
+      return supervisorProfile;
+    }
+
+    // 2. Lookup by UID or email in Firestore tenant members
+    try {
+      final docSnap = await _firestore
+          .collection('tenants')
+          .doc(tenantId)
+          .collection('members')
+          .doc(uid)
+          .get();
+
+      if (docSnap.exists && docSnap.data() != null) {
+        final profile = WorkerProfile.fromJson({
+          ...docSnap.data()!,
+          'uid': uid,
+        });
+        if (profile.isActive &&
+            (profile.email?.toLowerCase() == cleanEmail ||
+                docSnap.data()!['role'] == 'supervisor' ||
+                docSnap.data()!['role'] == 'field_worker')) {
+          return profile;
+        }
+      }
+
+      final querySnap = await _firestore
+          .collection('tenants')
+          .doc(tenantId)
+          .collection('members')
+          .where('email', isEqualTo: cleanEmail)
+          .limit(1)
+          .get();
+
+      if (querySnap.docs.isNotEmpty) {
+        final profile = WorkerProfile.fromJson({
+          ...querySnap.docs.first.data(),
+          'uid': uid,
+        });
+        if (profile.isActive) {
+          return profile;
+        }
+      }
+    } catch (_) {}
+
+    // 3. Unauthorized / unprovisioned email -> Deny access & sign out
+    await _auth.signOut();
+    throw UnregisteredWorkerException(
+      cleanEmail,
+      'Email $cleanEmail is not provisioned as an active municipal staff account.',
+    );
+  }
+
   @override
   Future<bool> validateActiveSession() async {
-    if (_cachedProfile != null && _cachedProfile!.phoneNumber.contains('9999999999')) {
+    if (_cachedProfile != null &&
+        (_cachedProfile!.phoneNumber.contains('9999999999') ||
+            _cachedProfile!.email?.toLowerCase() == designatedSupervisorEmail)) {
       return true;
     }
     final user = _auth.currentUser;
@@ -298,7 +452,8 @@ class FirebaseAuthService implements AuthRepository {
           .get();
 
       if (!docSnap.exists) {
-        if (_cachedProfile?.phoneNumber.contains('9999999999') == true) {
+        if (_cachedProfile?.phoneNumber.contains('9999999999') == true ||
+            _cachedProfile?.email?.toLowerCase() == designatedSupervisorEmail) {
           return true;
         }
         await signOutAndPurgeCache();

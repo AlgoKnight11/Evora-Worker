@@ -24,6 +24,7 @@ class ResilientTaskService implements TaskRepository {
     required String workerUid,
     String? teamId,
     String? departmentId,
+    bool isSupervisor = false,
   }) {
     late StreamController<List<WorkerTask>> controller;
     StreamSubscription<List<WorkerTask>>? primarySub;
@@ -41,6 +42,7 @@ class ResilientTaskService implements TaskRepository {
             workerUid: workerUid,
             teamId: teamId,
             departmentId: departmentId,
+            isSupervisor: isSupervisor,
           )
           .listen(
             controller.add,
@@ -58,6 +60,7 @@ class ResilientTaskService implements TaskRepository {
                 workerUid: workerUid,
                 teamId: teamId,
                 departmentId: departmentId,
+                isSupervisor: isSupervisor,
               )
               .listen(
                 (tasks) {
@@ -87,6 +90,7 @@ class ResilientTaskService implements TaskRepository {
     required String workerUid,
     String? teamId,
     String? departmentId,
+    bool isSupervisor = false,
   }) async {
     try {
       final tasks = await primary.getTasksForWorker(
@@ -94,6 +98,7 @@ class ResilientTaskService implements TaskRepository {
         workerUid: workerUid,
         teamId: teamId,
         departmentId: departmentId,
+        isSupervisor: isSupervisor,
       );
       if (tasks.isNotEmpty) return tasks;
       return await fallback.getTasksForWorker(
@@ -101,6 +106,7 @@ class ResilientTaskService implements TaskRepository {
         workerUid: workerUid,
         teamId: teamId,
         departmentId: departmentId,
+        isSupervisor: isSupervisor,
       );
     } catch (e) {
       debugPrint('[ResilientTaskService] getTasksForWorker fallback: $e');
@@ -109,6 +115,7 @@ class ResilientTaskService implements TaskRepository {
         workerUid: workerUid,
         teamId: teamId,
         departmentId: departmentId,
+        isSupervisor: isSupervisor,
       );
     }
   }

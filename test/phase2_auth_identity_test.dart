@@ -1,5 +1,6 @@
 import 'package:evora_workers/core/constants/app_constants.dart';
 import 'package:evora_workers/core/localization/locale_provider.dart';
+import 'package:evora_workers/domain/enums/worker_enums.dart';
 import 'package:evora_workers/features/auth/models/auth_state.dart';
 import 'package:evora_workers/features/auth/providers/auth_provider.dart';
 import 'package:evora_workers/features/auth/screens/login_screen.dart';
@@ -237,6 +238,84 @@ void main() {
       await tester.tap(find.text('Back to Sign In'));
       await tester.pumpAndSettle();
       expect(dismissed, isTrue);
+    });
+
+    test('MockAuthService authenticates provisioned supervisor email and rejects unprovisioned',
+        () async {
+      final mockAuth = MockAuthService();
+
+      // 1. Designated supervisor account -> StaffRole.supervisor
+      final supervisor = await mockAuth.signInWithEmail(
+        email: 'bhavyapandey22995@gmail.com',
+        password: 'password123',
+      );
+      expect(supervisor.displayName, 'Bhavya Pandey');
+      expect(supervisor.role, StaffRole.supervisor);
+      expect(supervisor.isSupervisor, isTrue);
+      expect(supervisor.email, 'bhavyapandey22995@gmail.com');
+
+      // 2. Worker account (9999999999) -> StaffRole.fieldWorker (Solid Waste Management)
+      final worker = await mockAuth.verifyOtp(
+        phoneNumber: '9999999999',
+        otpCode: '123456',
+      );
+      expect(worker.role, StaffRole.fieldWorker);
+      expect(worker.isSupervisor, isFalse);
+      expect(worker.departmentId, 'dept-swm');
+
+      // 3. Unprovisioned email rejected (no self-registration)
+      expect(
+        () => mockAuth.signInWithEmail(
+          email: 'citizen@gmail.com',
+          password: 'password123',
+        ),
+        throwsA(isA<UnregisteredWorkerException>()),
+      );
+
+      // 4. Inactive supervisor rejected
+      expect(
+        () => mockAuth.signInWithEmail(
+          email: 'inactive.sup@evora.gov.in',
+          password: 'password123',
+        ),
+        throwsA(isA<UnregisteredWorkerException>()),
+      );
+    });
+
+    testWidgets('LoginScreen Email tab signs in without Create Account option',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({
+        AppConstants.prefLocaleCode: 'en',
+        AppConstants.prefHasSelectedLanguage: true,
+      });
+      final prefs = await SharedPreferences.getInstance();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            authRepositoryProvider.overrideWithValue(MockAuthService()),
+          ],
+          child: const MaterialApp(
+            home: LoginScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Switch to Email tab
+      await tester.tap(find.byKey(const Key('tab_auth_email')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('input_staff_email')), findsOneWidget);
+      expect(find.byKey(const Key('input_staff_password')), findsOneWidget);
+      expect(find.byKey(const Key('btn_email_sign_in')), findsOneWidget);
+      expect(find.text('Supervisor Email'), findsOneWidget);
+
+      // Ensure zero account creation UI exists
+      expect(find.textContaining('Create Account'), findsNothing);
+      expect(find.textContaining('Sign Up'), findsNothing);
+      expect(find.textContaining('Register'), findsNothing);
     });
   });
 }

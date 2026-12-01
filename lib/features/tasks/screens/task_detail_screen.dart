@@ -840,6 +840,8 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final isSupervisor =
+        ref.watch(authNotifierProvider).profile?.isSupervisor ?? false;
 
     final taskAsync = ref.watch(taskDetailProvider(widget.taskId));
 
@@ -890,19 +892,20 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
               tooltip: l10n?.safetyActionReport ?? 'Report Safety Hazard',
               onPressed: () => _handleReportSafety(taskAsync.value, l10n),
             ),
-            IconButton(
-              key: const Key('btn_request_help_detail'),
-              icon: Icon(
-                taskAsync.value!.isHelpRequested
-                    ? Icons.support_agent_rounded
-                    : Icons.support_agent_outlined,
-                color: taskAsync.value!.isHelpRequested
-                    ? const Color(0xFF0284C7)
-                    : (isDark ? Colors.white70 : EvoraColors.onSurfaceVariant),
+            if (!isSupervisor)
+              IconButton(
+                key: const Key('btn_request_help_detail'),
+                icon: Icon(
+                  taskAsync.value!.isHelpRequested
+                      ? Icons.support_agent_rounded
+                      : Icons.support_agent_outlined,
+                  color: taskAsync.value!.isHelpRequested
+                      ? const Color(0xFF0284C7)
+                      : (isDark ? Colors.white70 : EvoraColors.onSurfaceVariant),
+                ),
+                tooltip: l10n?.taskDetailActionRequestHelp ?? 'Request Help',
+                onPressed: () => _handleRequestHelp(taskAsync.value!, l10n),
               ),
-              tooltip: l10n?.taskDetailActionRequestHelp ?? 'Request Help',
-              onPressed: () => _handleRequestHelp(taskAsync.value!, l10n),
-            ),
           ],
         ],
       ),
@@ -985,6 +988,8 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     final safetyAlerts = ref.watch(safetyAlertsStreamProvider).valueOrNull ?? [];
     final activeAlert = safetyAlerts.where((a) => a.taskId == task.id).firstOrNull;
+    final isSupervisor =
+        ref.watch(authNotifierProvider).profile?.isSupervisor ?? false;
 
     return Column(
       children: [
@@ -1020,7 +1025,13 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                 ],
 
                 if (task.status == TaskStatus.submittedForReview) ...[
-                  _buildSupervisorReviewCard(context, task, isDark, l10n),
+                  _buildSupervisorReviewCard(
+                    context,
+                    task,
+                    isDark,
+                    l10n,
+                    isSupervisor: isSupervisor,
+                  ),
                   const SizedBox(height: 14),
                 ],
 
@@ -2112,6 +2123,145 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
       );
     }
 
+    final isSupervisor =
+        ref.watch(authNotifierProvider).profile?.isSupervisor ?? false;
+
+    // Supervisor View: strictly inspection, approval, rework, and oversight (no field labor buttons)
+    if (isSupervisor) {
+      if (task.status == TaskStatus.submittedForReview) {
+        return Row(
+          children: [
+            Expanded(
+              flex: 2,
+              child: OutlinedButton.icon(
+                key: const Key('btn_request_rework_detail'),
+                onPressed: () => _handleRequestRework(task, l10n),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFFD97706),
+                  side: const BorderSide(color: Color(0xFFD97706), width: 1.5),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+                icon: const Icon(Icons.replay_rounded, size: 18),
+                label: const Text(
+                  'Rework',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              flex: 3,
+              child: ElevatedButton.icon(
+                key: const Key('btn_approve_task_detail'),
+                onPressed: () => _handleApproveTask(task, l10n),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF00E676),
+                  foregroundColor: const Color(0xFF02130C),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  elevation: 0,
+                ),
+                icon: const Icon(Icons.verified_rounded, size: 20),
+                label: const Text(
+                  'Approve & Close',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                ),
+              ),
+            ),
+          ],
+        );
+      }
+
+      if (task.status == TaskStatus.approved) {
+        return Container(
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+          decoration: BoxDecoration(
+            color: const Color(0xFF00E676).withValues(alpha: 0.15),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: const Color(0xFF00E676).withValues(alpha: 0.4),
+              width: 1,
+            ),
+          ),
+          child: const Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.check_circle_rounded,
+                  color: Color(0xFF00E676), size: 20),
+              SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  'Grievance Resolved • Approved by Supervisor',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF00E676),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+
+      final oversightText = switch (task.status) {
+        TaskStatus.assigned => task.isUnclaimedTeamPool
+            ? 'Unclaimed in Crew Pool • Awaiting Worker Claim'
+            : 'Assigned to Field Worker • Awaiting Acceptance',
+        TaskStatus.accepted => task.isPaused
+            ? 'Field Work Temporarily Paused by Crew'
+            : 'Accepted by Field Crew • Awaiting Start',
+        TaskStatus.inProgress => 'Field Crew Actively Working On-Site',
+        TaskStatus.blocked => 'Task Blocked by Crew • Review Operational Delay',
+        TaskStatus.returned => 'Returned to Field Crew for Rework',
+        _ => 'Supervisor Read-Only Oversight',
+      };
+
+      return Container(
+        key: const Key('banner_supervisor_oversight_bar'),
+        padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 16),
+        decoration: BoxDecoration(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.06)
+              : const Color(0xFFF1F5F9),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.1)
+                : const Color(0xFFCBD5E1),
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.visibility_outlined,
+              size: 18,
+              color: isDark ? Colors.white70 : EvoraColors.pinePrimary,
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                oversightText,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: isDark ? Colors.white70 : EvoraColors.slateCharcoal,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     // 1. Unclaimed Pool Task
     if (task.isUnclaimedTeamPool) {
       return Row(
@@ -2363,53 +2513,42 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
       );
     }
 
-    // 6. Submitted for Review (Supervisor Approval & Rework Desk)
+    // 6. Submitted for Review (Field Worker read-only awaiting sign-off)
     if (task.status == TaskStatus.submittedForReview) {
-      return Row(
-        children: [
-          Expanded(
-            flex: 2,
-            child: OutlinedButton.icon(
-              key: const Key('btn_request_rework_detail'),
-              onPressed: () => _handleRequestRework(task, l10n),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: const Color(0xFFD97706),
-                side: const BorderSide(color: Color(0xFFD97706), width: 1.5),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+      return Container(
+        key: const Key('banner_worker_awaiting_review'),
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+        decoration: BoxDecoration(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.05)
+              : const Color(0xFFF1F5F9),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.hourglass_top_rounded,
+              size: 18,
+              color: isDark ? Colors.white70 : EvoraColors.pinePrimary,
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                l10n?.taskDetailActionReview ??
+                    'Task Submitted • Awaiting Supervisor Review',
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.8)
+                      : EvoraColors.onSurfaceVariant,
                 ),
-                padding: const EdgeInsets.symmetric(vertical: 14),
-              ),
-              icon: const Icon(Icons.replay_rounded, size: 18),
-              label: const Text(
-                'Rework',
-                style: TextStyle(fontWeight: FontWeight.w700),
               ),
             ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            flex: 3,
-            child: ElevatedButton.icon(
-              key: const Key('btn_approve_task_detail'),
-              onPressed: () => _handleApproveTask(task, l10n),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF00E676),
-                foregroundColor: const Color(0xFF02130C),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                elevation: 0,
-              ),
-              icon: const Icon(Icons.verified_rounded, size: 20),
-              label: const Text(
-                'Approve & Close',
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
-              ),
-            ),
-          ),
-        ],
+          ],
+        ),
       );
     }
 
@@ -2501,9 +2640,12 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
   }
 
   Widget _buildSupervisorReviewCard(BuildContext context, WorkerTask task,
-      bool isDark, AppLocalizations? l10n) {
+      bool isDark, AppLocalizations? l10n,
+      {bool isSupervisor = false}) {
     return Container(
-      key: const Key('card_supervisor_review'),
+      key: Key(isSupervisor
+          ? 'card_supervisor_review'
+          : 'card_worker_submitted_evidence'),
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF0F291E) : const Color(0xFFF0FDF4),
@@ -2524,9 +2666,11 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                   color: const Color(0xFF00E676).withValues(alpha: 0.2),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: const Icon(
-                  Icons.fact_check_rounded,
-                  color: Color(0xFF00E676),
+                child: Icon(
+                  isSupervisor
+                      ? Icons.fact_check_rounded
+                      : Icons.task_alt_rounded,
+                  color: const Color(0xFF00E676),
                   size: 22,
                 ),
               ),
@@ -2536,7 +2680,9 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Supervisor Verification Desk',
+                      isSupervisor
+                          ? 'Supervisor Verification Desk'
+                          : 'Resolution Evidence Submitted',
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w800,
@@ -2545,7 +2691,9 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Review evidence submitted by field crew',
+                      isSupervisor
+                          ? 'Review evidence submitted by field crew'
+                          : 'Awaiting ward supervisor verification & closure',
                       style: TextStyle(
                         fontSize: 12,
                         color:

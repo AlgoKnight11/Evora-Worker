@@ -61,7 +61,9 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
     final filter = ref.watch(taskFilterProvider);
     final tasksAsync = ref.watch(tasksStreamProvider);
     final filteredTasks = ref.watch(filteredTasksProvider);
-    final workerUid = ref.watch(authNotifierProvider).profile?.uid ?? '';
+    final profile = ref.watch(authNotifierProvider).profile;
+    final workerUid = profile?.uid ?? '';
+    final isSupervisor = profile?.isSupervisor ?? false;
 
     final hasActiveExtraFilters =
         filter.priority != null || filter.wardId != null || filter.showOverdueOnly;
@@ -279,43 +281,44 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
               ),
             ),
 
-            // 3. Assignment Scope Filter Chips (All, Individual, Team Pool)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: Row(
-                children: [
-                  ChoiceChip(
-                    key: const Key('chip_scope_all'),
-                    label: Text(l10n.tasksFilterAll),
-                    selected: filter.scope == TaskScope.all,
-                    onSelected: (_) {
-                      ref.read(taskFilterProvider.notifier).state =
-                          filter.copyWith(scope: TaskScope.all);
-                    },
-                  ),
-                  const SizedBox(width: 8),
-                  ChoiceChip(
-                    key: const Key('chip_scope_individual'),
-                    label: Text(l10n.tasksFilterIndividual),
-                    selected: filter.scope == TaskScope.individual,
-                    onSelected: (_) {
-                      ref.read(taskFilterProvider.notifier).state =
-                          filter.copyWith(scope: TaskScope.individual);
-                    },
-                  ),
-                  const SizedBox(width: 8),
-                  ChoiceChip(
-                    key: const Key('chip_scope_team_pool'),
-                    label: Text(l10n.tasksFilterTeamPool),
-                    selected: filter.scope == TaskScope.teamPool,
-                    onSelected: (_) {
-                      ref.read(taskFilterProvider.notifier).state =
-                          filter.copyWith(scope: TaskScope.teamPool);
-                    },
-                  ),
-                ],
+            // 3. Assignment Scope Filter Chips (Field Workers only)
+            if (!isSupervisor)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                child: Row(
+                  children: [
+                    ChoiceChip(
+                      key: const Key('chip_scope_all'),
+                      label: Text(l10n.tasksFilterAll),
+                      selected: filter.scope == TaskScope.all,
+                      onSelected: (_) {
+                        ref.read(taskFilterProvider.notifier).state =
+                            filter.copyWith(scope: TaskScope.all);
+                      },
+                    ),
+                    const SizedBox(width: 8),
+                    ChoiceChip(
+                      key: const Key('chip_scope_individual'),
+                      label: Text(l10n.tasksFilterIndividual),
+                      selected: filter.scope == TaskScope.individual,
+                      onSelected: (_) {
+                        ref.read(taskFilterProvider.notifier).state =
+                            filter.copyWith(scope: TaskScope.individual);
+                      },
+                    ),
+                    const SizedBox(width: 8),
+                    ChoiceChip(
+                      key: const Key('chip_scope_team_pool'),
+                      label: Text(l10n.tasksFilterTeamPool),
+                      selected: filter.scope == TaskScope.teamPool,
+                      onSelected: (_) {
+                        ref.read(taskFilterProvider.notifier).state =
+                            filter.copyWith(scope: TaskScope.teamPool);
+                      },
+                    ),
+                  ],
+                ),
               ),
-            ),
             const SizedBox(height: 6),
 
             // 4. Task Feed List or Empty State
@@ -435,20 +438,21 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                               context.go(WorkerRoutes.taskDetail(task.id));
                             } catch (_) {}
                           },
-                          onClaim: task.isUnclaimedTeamPool
+                          onClaim: (!isSupervisor && task.isUnclaimedTeamPool)
                               ? () => _claimTask(task.id, l10n)
                               : null,
-                          onDismiss: task.isUnclaimedTeamPool
+                          onDismiss: (!isSupervisor && task.isUnclaimedTeamPool)
                               ? () => _dismissTask(task.id, l10n)
                               : null,
-                          onAccept: task.status == TaskStatus.assigned
+                          onAccept: (!isSupervisor && task.status == TaskStatus.assigned)
                               ? () => _acceptTask(task.id, l10n)
                               : null,
-                          onDecline: task.status == TaskStatus.assigned
+                          onDecline: (!isSupervisor && task.status == TaskStatus.assigned)
                               ? () => _showDeclineDialog(task, l10n)
                               : null,
-                          onStartWork: (task.status == TaskStatus.accepted ||
-                                  task.status == TaskStatus.inProgress)
+                          onStartWork: (!isSupervisor &&
+                                  (task.status == TaskStatus.accepted ||
+                                      task.status == TaskStatus.inProgress))
                               ? () {
                                   try {
                                     context.go(WorkerRoutes.taskDetail(task.id));

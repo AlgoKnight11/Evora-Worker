@@ -8,6 +8,7 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/localization/locale_provider.dart';
 import '../../../core/services/foreground_dispatch_service.dart';
 import '../../../core/services/notification_service.dart';
+import '../../../domain/enums/worker_enums.dart';
 import '../../../domain/models/worker_profile.dart';
 import '../../../domain/repositories/auth_repository.dart';
 import '../models/auth_state.dart';
@@ -103,8 +104,26 @@ class AuthNotifier extends StateNotifier<AuthState> {
             profile = profile.copyWith(
               teamName: 'Doon Valley Sanitation Crew',
               authorizedServiceAreaIds: const ['dehradun-central', 'rajpur-road', 'doon-valley'],
-              supervisorName: 'Sanjay Sharma (Sanitation Officer)',
-              supervisorPhone: '+919412000001',
+              supervisorName: 'Bhavya Pandey (Ward Supervisor)',
+              supervisorPhone: 'bhavyapandey22995@gmail.com',
+            );
+            profileUpdated = true;
+          }
+          // Enforce role separation on cached session migration
+          if (profile.email?.toLowerCase() == 'bhavyapandey22995@gmail.com' &&
+              profile.role != StaffRole.supervisor) {
+            profile = profile.copyWith(
+              role: StaffRole.supervisor,
+              departmentId: '',
+              departmentName: 'Municipal Inspectorate',
+            );
+            profileUpdated = true;
+          } else if (profile.phoneNumber.contains('9999999999') &&
+              profile.role != StaffRole.fieldWorker) {
+            profile = profile.copyWith(
+              role: StaffRole.fieldWorker,
+              departmentId: 'dept-swm',
+              departmentName: 'Solid Waste Management',
             );
             profileUpdated = true;
           }
@@ -257,6 +276,91 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
   }
 
+  /// Signs in an already-provisioned municipal staff member or supervisor using Email & Password.
+  /// Zero self-registration: unprovisioned emails are rejected with [AuthStatus.unregisteredWorker].
+  Future<bool> signInWithEmail({
+    required String email,
+    required String password,
+  }) async {
+    final cleanEmail = email.trim().toLowerCase();
+    if (cleanEmail.isEmpty || !cleanEmail.contains('@')) {
+      state = state.copyWith(
+        status: AuthStatus.error,
+        errorMessage: 'Please enter a valid municipal email address.',
+      );
+      return false;
+    }
+    if (password.isEmpty) {
+      state = state.copyWith(
+        status: AuthStatus.error,
+        errorMessage: 'Please enter your password.',
+      );
+      return false;
+    }
+
+    state = state.copyWith(
+      status: AuthStatus.verifying,
+      email: cleanEmail,
+      clearError: true,
+    );
+
+    try {
+      final profile = await _authRepo.signInWithEmail(
+        email: cleanEmail,
+        password: password,
+      );
+
+      _countdownTimer?.cancel();
+      _persistProfile(profile);
+      state = state.copyWith(
+        status: AuthStatus.authenticated,
+        profile: profile,
+        email: profile.email ?? cleanEmail,
+        phoneNumber: profile.phoneNumber,
+        resendCountdown: 0,
+      );
+      return true;
+    } on UnregisteredWorkerException catch (e) {
+      _countdownTimer?.cancel();
+      state = state.copyWith(
+        status: AuthStatus.unregisteredWorker,
+        email: cleanEmail,
+        errorMessage: e.message,
+      );
+      return false;
+    } catch (e) {
+      state = state.copyWith(
+        status: AuthStatus.error,
+        email: cleanEmail,
+        errorMessage: e.toString().replaceAll('Exception: ', ''),
+      );
+      return false;
+    }
+  }
+
+  /// Sends password reset/setup email for an existing provisioned Firebase Auth account.
+  Future<bool> sendPasswordResetEmail(String rawEmail) async {
+    final cleanEmail = rawEmail.trim().toLowerCase();
+    if (cleanEmail.isEmpty || !cleanEmail.contains('@')) {
+      state = state.copyWith(
+        status: AuthStatus.error,
+        errorMessage: 'Enter your municipal email address first.',
+      );
+      return false;
+    }
+    try {
+      await _authRepo.sendPasswordResetEmail(email: cleanEmail);
+      state = state.copyWith(clearError: true);
+      return true;
+    } catch (e) {
+      state = state.copyWith(
+        status: AuthStatus.error,
+        errorMessage: e.toString().replaceAll('Exception: ', ''),
+      );
+      return false;
+    }
+  }
+
   /// Sets worker profile directly (used by tests and seed actions)
   void setAuthenticatedWorker(WorkerProfile profile) {
     _countdownTimer?.cancel();
@@ -305,6 +409,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
     _countdownTimer?.cancel();
     _clearPersistedProfile();
     await _authRepo.signOutAndPurgeCache();
+    try {
+      await ForegroundDispatchService.stopDuty();
+    } catch (_) {}
     state = const AuthState(status: AuthStatus.unauthenticated);
   }
 

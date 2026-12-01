@@ -25,6 +25,7 @@ class OverviewScreen extends ConsumerWidget {
     final theme = Theme.of(context);
     final authState = ref.watch(authNotifierProvider);
     final profile = authState.profile;
+    final isSupervisor = profile?.isSupervisor ?? false;
     final syncState = ref.watch(syncStatusProvider);
     final metrics = ref.watch(overviewMetricsProvider);
     final isOnDuty = ref.watch(dutyProvider);
@@ -38,30 +39,33 @@ class OverviewScreen extends ConsumerWidget {
         child: ListView(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
           children: [
-            // 1. Shift & Worker Welcome Banner
+            // 1. Shift & Worker/Supervisor Welcome Banner
             _WorkerShiftBanner(
               profile: profile,
               syncState: syncState,
               isOnDuty: isOnDuty,
-              onToggleDuty: () async {
-                final newStatus =
-                    await ref.read(dutyProvider.notifier).toggleDuty(profile);
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        newStatus
-                            ? 'Shift Active: On Duty (Live dispatches connected even when closed)'
-                            : 'Shift Ended: Off Duty',
-                      ),
-                      backgroundColor: newStatus
-                          ? const Color(0xFF00E676)
-                          : EvoraColors.onSurfaceVariant,
-                      duration: const Duration(seconds: 3),
-                    ),
-                  );
-                }
-              },
+              isSupervisor: isSupervisor,
+              onToggleDuty: isSupervisor
+                  ? null
+                  : () async {
+                      final newStatus =
+                          await ref.read(dutyProvider.notifier).toggleDuty(profile);
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              newStatus
+                                  ? 'Shift Active: On Duty (Live dispatches connected even when closed)'
+                                  : 'Shift Ended: Off Duty',
+                            ),
+                            backgroundColor: newStatus
+                                ? const Color(0xFF00E676)
+                                : EvoraColors.onSurfaceVariant,
+                            duration: const Duration(seconds: 3),
+                          ),
+                        );
+                      }
+                    },
               l10n: l10n,
               theme: theme,
             ),
@@ -71,6 +75,7 @@ class OverviewScreen extends ConsumerWidget {
             _MetricsRibbon(
               metrics: metrics,
               l10n: l10n,
+              isSupervisor: isSupervisor,
               onFilterSelected: (filter) {
                 ref.read(taskFilterProvider.notifier).state = filter;
                 try {
@@ -80,9 +85,22 @@ class OverviewScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 24),
 
+            // 2b. Supervisor Verification Queue (only visible to Supervisors)
+            if (isSupervisor) ...[
+              _SupervisorPendingReviewSection(
+                pendingTasks: metrics.pendingReviewTasks,
+                theme: theme,
+                onInspect: (taskId) {
+                  context.go(WorkerRoutes.taskDetail(taskId));
+                },
+              ),
+              const SizedBox(height: 24),
+            ],
+
             // 3. Urgent / P1 Dispatch Section
             _UrgentDispatchSection(
               urgentTasks: metrics.urgentTasks,
+              isSupervisor: isSupervisor,
               l10n: l10n,
               theme: theme,
               onTaskClaimed: (taskId) async {
@@ -180,6 +198,7 @@ class _WorkerShiftBanner extends StatelessWidget {
   final dynamic profile;
   final SyncStatusState syncState;
   final bool isOnDuty;
+  final bool isSupervisor;
   final VoidCallback? onToggleDuty;
   final AppLocalizations l10n;
   final ThemeData theme;
@@ -188,6 +207,7 @@ class _WorkerShiftBanner extends StatelessWidget {
     required this.profile,
     required this.syncState,
     this.isOnDuty = true,
+    this.isSupervisor = false,
     this.onToggleDuty,
     required this.l10n,
     required this.theme,
@@ -195,16 +215,23 @@ class _WorkerShiftBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final workerName = profile?.displayName ?? 'Field Worker';
+    final workerName = profile?.displayName ??
+        (isSupervisor ? 'Ward Supervisor' : 'Field Worker');
     final empCode = profile?.employeeCode ?? 'EVR-STAFF';
-    final deptName = profile?.departmentName ?? profile?.departmentId ?? 'Municipal Operations';
-    final teamName = profile?.teamName ?? profile?.teamId ?? 'General Field Crew';
+    final deptOrEmail = isSupervisor
+        ? (profile?.email ?? 'Municipal Inspectorate')
+        : (profile?.departmentName ?? profile?.departmentId ?? 'Municipal Operations');
+    final teamName = profile?.teamName ??
+        profile?.teamId ??
+        (isSupervisor ? 'Dehradun Ward Inspectorate' : 'General Field Crew');
 
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFF072A1D), Color(0xFF02130C)],
+        gradient: LinearGradient(
+          colors: isSupervisor
+              ? const [Color(0xFF0A2E36), Color(0xFF021318)]
+              : const [Color(0xFF072A1D), Color(0xFF02130C)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -227,17 +254,48 @@ class _WorkerShiftBanner extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      workerName,
-                      style: theme.textTheme.headlineSmall?.copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.2,
-                      ),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          workerName,
+                          style: theme.textTheme.headlineSmall?.copyWith(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.2,
+                          ),
+                        ),
+                        if (isSupervisor)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF59E0B)
+                                  .withValues(alpha: 0.2),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: const Color(0xFFF59E0B)
+                                    .withValues(alpha: 0.5),
+                              ),
+                            ),
+                            child: const Text(
+                              'SUPERVISOR',
+                              style: TextStyle(
+                                color: Color(0xFFFBBF24),
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.5,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '$empCode • $deptName',
+                      '$empCode • $deptOrEmail',
+                      overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: Colors.white.withValues(alpha: 0.75),
                         fontWeight: FontWeight.w500,
@@ -321,8 +379,40 @@ class _WorkerShiftBanner extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              // On-Duty Shift Switch
-              InkWell(
+              if (isSupervisor)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF59E0B).withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(100),
+                    border: Border.all(
+                      color: const Color(0xFFF59E0B).withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.verified_user_rounded,
+                        size: 14,
+                        color: Color(0xFFFBBF24),
+                      ),
+                      SizedBox(width: 5),
+                      Text(
+                        'Approval Desk',
+                        style: TextStyle(
+                          color: Color(0xFFFBBF24),
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                // On-Duty Shift Switch (Field Workers only)
+                InkWell(
                 onTap: onToggleDuty,
                 borderRadius: BorderRadius.circular(100),
                 child: Container(
@@ -380,11 +470,13 @@ class _WorkerShiftBanner extends StatelessWidget {
 class _MetricsRibbon extends StatelessWidget {
   final OverviewMetrics metrics;
   final AppLocalizations l10n;
+  final bool isSupervisor;
   final ValueChanged<TaskFilter> onFilterSelected;
 
   const _MetricsRibbon({
     required this.metrics,
     required this.l10n,
+    this.isSupervisor = false,
     required this.onFilterSelected,
   });
 
@@ -410,17 +502,30 @@ class _MetricsRibbon extends StatelessWidget {
               tint: EvoraColors.successContainer,
               onTap: () => onFilterSelected(const TaskFilter(scope: TaskScope.all)),
             ),
-            _KpiCard(
-              key: const Key('kpi_assigned_tasks'),
-              label: l10n.overviewAssignedAction,
-              value: '${metrics.assignedCount}',
-              icon: Icons.inbox_rounded,
-              accent: EvoraColors.onSecondaryContainer,
-              tint: const Color(0xFFE6F4EA),
-              onTap: () => onFilterSelected(
-                const TaskFilter(statusTab: TaskStatus.assigned),
+            if (isSupervisor)
+              _KpiCard(
+                key: const Key('kpi_pending_review_tasks'),
+                label: 'Pending Review',
+                value: '${metrics.pendingReviewCount}',
+                icon: Icons.fact_check_rounded,
+                accent: const Color(0xFF047857),
+                tint: const Color(0xFFD1FAE5),
+                onTap: () => onFilterSelected(
+                  const TaskFilter(statusTab: TaskStatus.submittedForReview),
+                ),
+              )
+            else
+              _KpiCard(
+                key: const Key('kpi_assigned_tasks'),
+                label: l10n.overviewAssignedAction,
+                value: '${metrics.assignedCount}',
+                icon: Icons.inbox_rounded,
+                accent: EvoraColors.onSecondaryContainer,
+                tint: const Color(0xFFE6F4EA),
+                onTap: () => onFilterSelected(
+                  const TaskFilter(statusTab: TaskStatus.assigned),
+                ),
               ),
-            ),
             _KpiCard(
               key: const Key('kpi_in_progress_tasks'),
               label: l10n.overviewInProgress,
@@ -538,9 +643,203 @@ class _KpiCard extends StatelessWidget {
   }
 }
 
+/// Supervisor section displaying completed field tasks awaiting inspection & approval.
+class _SupervisorPendingReviewSection extends StatelessWidget {
+  final List<WorkerTask> pendingTasks;
+  final ThemeData theme;
+  final ValueChanged<String> onInspect;
+
+  const _SupervisorPendingReviewSection({
+    required this.pendingTasks,
+    required this.theme,
+    required this.onInspect,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      key: const Key('section_supervisor_pending_reviews'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'Awaiting Your Verification',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            if (pendingTasks.isNotEmpty)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFD1FAE5),
+                  borderRadius: BorderRadius.circular(100),
+                ),
+                child: Text(
+                  '${pendingTasks.length}',
+                  style: const TextStyle(
+                    color: Color(0xFF047857),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (pendingTasks.isEmpty)
+          Card(
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(
+                color: EvoraColors.outlineVariant.withValues(alpha: 0.5),
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFD1FAE5),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.fact_check_outlined,
+                      color: Color(0xFF047857),
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'All Submissions Reviewed',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Tasks submitted by field crews will appear here for sign-off.',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: EvoraColors.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          )
+        else
+          ListView.separated(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: pendingTasks.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            itemBuilder: (context, index) {
+              final task = pendingTasks[index];
+              return Card(
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: BorderSide(
+                    color: const Color(0xFF00E676).withValues(alpha: 0.45),
+                    width: 1.2,
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFD1FAE5),
+                              borderRadius: BorderRadius.circular(100),
+                            ),
+                            child: const Text(
+                              'PENDING SIGN-OFF',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF047857),
+                              ),
+                            ),
+                          ),
+                          const Spacer(),
+                          Text(
+                            task.wardId.toUpperCase(),
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: EvoraColors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        task.title,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      if (task.completionNote != null &&
+                          task.completionNote!.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          'Crew note: ${task.completionNote}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: EvoraColors.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: FilledButton.icon(
+                          onPressed: () => onInspect(task.id),
+                          icon: const Icon(Icons.fact_check_rounded, size: 16),
+                          label: const Text('Inspect & Approve'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFF047857),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+      ],
+    );
+  }
+}
+
 /// Urgent and SLA-critical task queue section.
 class _UrgentDispatchSection extends StatelessWidget {
   final List<WorkerTask> urgentTasks;
+  final bool isSupervisor;
   final AppLocalizations l10n;
   final ThemeData theme;
   final ValueChanged<String> onTaskClaimed;
@@ -549,6 +848,7 @@ class _UrgentDispatchSection extends StatelessWidget {
 
   const _UrgentDispatchSection({
     required this.urgentTasks,
+    this.isSupervisor = false,
     required this.l10n,
     required this.theme,
     required this.onTaskClaimed,
@@ -650,6 +950,7 @@ class _UrgentDispatchSection extends StatelessWidget {
               final task = urgentTasks[index];
               return _UrgentTaskCard(
                 task: task,
+                isSupervisor: isSupervisor,
                 l10n: l10n,
                 theme: theme,
                 onClaim: () => onTaskClaimed(task.id),
@@ -665,6 +966,7 @@ class _UrgentDispatchSection extends StatelessWidget {
 
 class _UrgentTaskCard extends StatelessWidget {
   final WorkerTask task;
+  final bool isSupervisor;
   final AppLocalizations l10n;
   final ThemeData theme;
   final VoidCallback onClaim;
@@ -673,6 +975,7 @@ class _UrgentTaskCard extends StatelessWidget {
 
   const _UrgentTaskCard({
     required this.task,
+    this.isSupervisor = false,
     required this.l10n,
     required this.theme,
     required this.onClaim,
@@ -781,10 +1084,10 @@ class _UrgentTaskCard extends StatelessWidget {
             ),
             const SizedBox(height: 14),
 
-            // Action Buttons
+            // Action Buttons (Supervisors inspect only; Workers can claim/accept)
             Row(
               children: [
-                if (isPool)
+                if (!isSupervisor && isPool)
                   FilledButton.icon(
                     onPressed: onClaim,
                     icon: const Icon(Icons.handshake_rounded, size: 16),
@@ -794,7 +1097,7 @@ class _UrgentTaskCard extends StatelessWidget {
                       visualDensity: VisualDensity.compact,
                     ),
                   )
-                else if (isAssigned)
+                else if (!isSupervisor && isAssigned)
                   FilledButton.icon(
                     onPressed: onAccept,
                     icon: const Icon(Icons.check_rounded, size: 16),
@@ -810,7 +1113,7 @@ class _UrgentTaskCard extends StatelessWidget {
                   style: OutlinedButton.styleFrom(
                     visualDensity: VisualDensity.compact,
                   ),
-                  child: Text(l10n.overviewViewDetail),
+                  child: Text(isSupervisor ? 'Inspect Task' : l10n.overviewViewDetail),
                 ),
               ],
             ),

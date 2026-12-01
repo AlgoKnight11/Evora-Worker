@@ -177,6 +177,7 @@ class FirestoreTaskService implements TaskRepository {
     required String workerUid,
     String? teamId,
     String? departmentId,
+    bool isSupervisor = false,
   }) {
     final controller = StreamController<List<WorkerTask>>.broadcast();
     List<WorkerTask> currentTasks = [];
@@ -196,6 +197,14 @@ class FirestoreTaskService implements TaskRepository {
       }
 
       final filtered = merged.values.where((t) {
+        // Supervisors oversee all tasks in their department (or entire municipality if unassigned)
+        if (isSupervisor) {
+          return MunicipalTaxonomyBridge.matchesWorkerDepartment(
+            workerDepartment: departmentId,
+            taskDepartment: t.departmentId,
+            taskCategory: t.categoryId,
+          );
+        }
         // 1. Explicitly assigned to this individual worker
         if (t.workerUid == workerUid) return true;
         // 2. Assigned to this worker's rapid response crew
@@ -273,6 +282,7 @@ class FirestoreTaskService implements TaskRepository {
     required String workerUid,
     String? teamId,
     String? departmentId,
+    bool isSupervisor = false,
   }) async {
     final tasksSnap = await _tasksCollection(tenantId).get();
     final casesSnap = await _casesCollection(tenantId).get();
@@ -299,6 +309,13 @@ class FirestoreTaskService implements TaskRepository {
     }
 
     final filtered = merged.values.where((t) {
+      if (isSupervisor) {
+        return MunicipalTaxonomyBridge.matchesWorkerDepartment(
+          workerDepartment: departmentId,
+          taskDepartment: t.departmentId,
+          taskCategory: t.categoryId,
+        );
+      }
       if (t.workerUid == workerUid) return true;
       if (teamId != null && teamId.isNotEmpty && t.teamId == teamId) return true;
       if (t.workerUid == null) {

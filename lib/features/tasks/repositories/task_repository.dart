@@ -22,20 +22,22 @@ class TaskAlreadyClaimedException implements Exception {
 
 /// Abstract contract for managing municipal field tasks.
 abstract class TaskRepository {
-  /// Real-time stream of all active and relevant tasks for a worker and their crew.
+  /// Real-time stream of all active and relevant tasks for a worker or supervisor.
   Stream<List<WorkerTask>> watchTasksForWorker({
     required String tenantId,
     required String workerUid,
     String? teamId,
     String? departmentId,
+    bool isSupervisor = false,
   });
 
-  /// Single snapshot fetch of tasks for a worker.
+  /// Single snapshot fetch of tasks for a worker or supervisor.
   Future<List<WorkerTask>> getTasksForWorker({
     required String tenantId,
     required String workerUid,
     String? teamId,
     String? departmentId,
+    bool isSupervisor = false,
   });
 
   /// Fetch a single task by its unique ID within a tenant.

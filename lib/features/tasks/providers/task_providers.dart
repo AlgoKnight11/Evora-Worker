@@ -48,6 +48,7 @@ final tasksStreamProvider = StreamProvider<List<WorkerTask>>((ref) {
     workerUid: profile.uid,
     teamId: profile.teamId,
     departmentId: profile.departmentId,
+    isSupervisor: profile.isSupervisor,
   );
 });
 
@@ -103,14 +104,18 @@ class OverviewMetrics {
   final int assignedCount;
   final int inProgressCount;
   final int blockedCount;
+  final int pendingReviewCount;
   final List<WorkerTask> urgentTasks;
+  final List<WorkerTask> pendingReviewTasks;
 
   const OverviewMetrics({
     required this.totalToday,
     required this.assignedCount,
     required this.inProgressCount,
     required this.blockedCount,
+    this.pendingReviewCount = 0,
     required this.urgentTasks,
+    this.pendingReviewTasks = const [],
   });
 
   const OverviewMetrics.empty()
@@ -118,7 +123,9 @@ class OverviewMetrics {
         assignedCount = 0,
         inProgressCount = 0,
         blockedCount = 0,
-        urgentTasks = const [];
+        pendingReviewCount = 0,
+        urgentTasks = const [],
+        pendingReviewTasks = const [];
 }
 
 /// Provider computing metrics from the active task stream for the Overview dashboard.
@@ -130,12 +137,18 @@ final overviewMetricsProvider = Provider<OverviewMetrics>((ref) {
       int assigned = 0;
       int inProgress = 0;
       int blocked = 0;
+      int pendingReview = 0;
       final urgent = <WorkerTask>[];
+      final pendingReviews = <WorkerTask>[];
 
       for (final t in tasks) {
         if (t.status == TaskStatus.assigned) assigned++;
         if (t.status == TaskStatus.inProgress) inProgress++;
         if (t.status == TaskStatus.blocked) blocked++;
+        if (t.status == TaskStatus.submittedForReview) {
+          pendingReview++;
+          pendingReviews.add(t);
+        }
 
         if (t.priority == TaskPriority.p1 || t.isOverdue) {
           urgent.add(t);
@@ -147,7 +160,9 @@ final overviewMetricsProvider = Provider<OverviewMetrics>((ref) {
         assignedCount: assigned,
         inProgressCount: inProgress,
         blockedCount: blocked,
+        pendingReviewCount: pendingReview,
         urgentTasks: urgent,
+        pendingReviewTasks: pendingReviews,
       );
     },
     orElse: () => const OverviewMetrics.empty(),

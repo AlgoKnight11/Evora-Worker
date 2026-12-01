@@ -1,4 +1,6 @@
-/// Provisioned Field Worker identity & tenant membership record.
+import '../enums/worker_enums.dart';
+
+/// Provisioned Field Worker or Supervisor identity & tenant membership record.
 /// Mapped to `tenants/{tenantId}/members/{uid}`.
 class WorkerProfile {
   final String uid;
@@ -6,6 +8,8 @@ class WorkerProfile {
   final String employeeCode;
   final String displayName;
   final String phoneNumber;
+  final String? email;
+  final StaffRole role;
   final String departmentId;
   final String? departmentName;
   final String? teamId;
@@ -23,6 +27,8 @@ class WorkerProfile {
     required this.employeeCode,
     required this.displayName,
     required this.phoneNumber,
+    this.email,
+    this.role = StaffRole.fieldWorker,
     required this.departmentId,
     this.departmentName,
     this.teamId,
@@ -35,12 +41,17 @@ class WorkerProfile {
     this.lastSessionValidatedAt,
   });
 
+  bool get isSupervisor => role == StaffRole.supervisor;
+  bool get isFieldWorker => role == StaffRole.fieldWorker;
+
   WorkerProfile copyWith({
     String? uid,
     String? tenantId,
     String? employeeCode,
     String? displayName,
     String? phoneNumber,
+    String? email,
+    StaffRole? role,
     String? departmentId,
     String? departmentName,
     String? teamId,
@@ -58,6 +69,8 @@ class WorkerProfile {
       employeeCode: employeeCode ?? this.employeeCode,
       displayName: displayName ?? this.displayName,
       phoneNumber: phoneNumber ?? this.phoneNumber,
+      email: email ?? this.email,
+      role: role ?? this.role,
       departmentId: departmentId ?? this.departmentId,
       departmentName: departmentName ?? this.departmentName,
       teamId: teamId ?? this.teamId,
@@ -78,6 +91,8 @@ class WorkerProfile {
       employeeCode: json['employeeCode'] as String? ?? '',
       displayName: json['displayName'] as String? ?? '',
       phoneNumber: json['phoneNumber'] as String? ?? '',
+      email: json['email'] as String?,
+      role: StaffRole.fromValue(json['role'] as String?),
       departmentId: json['departmentId'] as String? ?? '',
       departmentName: json['departmentName'] as String?,
       teamId: json['teamId'] as String?,
@@ -103,6 +118,8 @@ class WorkerProfile {
       'employeeCode': employeeCode,
       'displayName': displayName,
       'phoneNumber': phoneNumber,
+      if (email != null) 'email': email,
+      'role': role.value,
       'departmentId': departmentId,
       if (departmentName != null) 'departmentName': departmentName,
       if (teamId != null) 'teamId': teamId,
